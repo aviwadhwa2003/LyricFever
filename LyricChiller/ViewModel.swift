@@ -79,6 +79,7 @@ import MediaRemoteAdapter
     private func updateSelectedPlayer(with trackInfo: TrackInfo?) {
         guard let payload = trackInfo?.payload else {
             mediaRemoteBundleIdentifier = nil
+            otherPlayer.update(with: nil)
             clearPlaybackState()
             return
         }
