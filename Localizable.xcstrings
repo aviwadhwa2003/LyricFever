@@ -25,6 +25,7 @@
       "shouldTranslate" : false
     },
     " " : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -48,6 +49,7 @@
       "shouldTranslate" : false
     },
     "..." : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -68,9 +70,6 @@
           }
         }
       }
-    },
-    "[LyricChiller GitHub](https://github.com/gitmichaelqiu/LyricChiller)" : {
-
     },
     "%@, %lld pt" : {
       "localizations" : {
@@ -114,6 +113,7 @@
 
     },
     "⚠️ Complete Setup (Click Settings)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -160,10 +160,38 @@
     "A community-maintained lyrics companion." : {
 
     },
+    "A couple of quick steps will connect your player and choose where LyricChiller looks for lyrics." : {
+
+    },
+    "A lyrics companion for Spotify, Apple Music, and other music players." : {
+
+    },
     "About" : {
 
     },
-    "Adjust how strongly the karaoke background shows through." : {
+    "Adjust lyric timing to match Spotify Connect playback." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "调整歌词同步以匹配 Spotify Connect 播放。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "調整歌詞同步以配合 Spotify Connect 播放。"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "調整歌詞同步以配合 Spotify Connect 播放。"
+          }
+        }
+      }
+    },
+    "Advanced" : {
 
     },
     "AirPlay Audio Delay" : {
@@ -188,6 +216,9 @@
         }
       }
     },
+    "Allow LyricChiller to read playback" : {
+
+    },
     "Animate on startup" : {
       "localizations" : {
         "zh-Hans" : {
@@ -206,6 +237,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "啟動動畫"
+          }
+        }
+      }
+    },
+    "Any Player" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任意播放器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任何播放器"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任何播放器"
           }
         }
       }
@@ -301,6 +354,12 @@
         }
       }
     },
+    "Automatically check for updates" : {
+
+    },
+    "Automatically download updates" : {
+
+    },
     "Back" : {
       "localizations" : {
         "zh-Hans" : {
@@ -373,7 +432,30 @@
         }
       }
     },
+    "Check for updates" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查更新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查更新"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查更新"
+          }
+        }
+      }
+    },
     "Check for Updates…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -391,6 +473,51 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "檢查更新⋯⋯"
+          }
+        }
+      }
+    },
+    "Check Now" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即检查"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即檢查"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即檢查"
+          }
+        }
+      }
+    },
+    "Check whether a newer LyricChill version is available." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查是否有更新版本的 LyricChill。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查是否有較新版本的 LyricChill。"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查是否有較新版本的 LyricChill。"
           }
         }
       }
@@ -420,13 +547,13 @@
         }
       }
     },
-    "Choose Spotify or Apple Music as your playback app" : {
+    "Choose a lyric source" : {
 
     },
-    "Choose the app LyricChiller reads playback information from." : {
+    "Choose Spotify, Apple Music, or another player that shares playback with macOS." : {
 
     },
-    "Choose the maximum number of characters shown in the menu bar." : {
+    "Choose your music app" : {
 
     },
     "Clear Search" : {
@@ -455,6 +582,7 @@
       }
     },
     "Close" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -472,6 +600,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "關閉"
+          }
+        }
+      }
+    },
+    "Compensate for AirPlay playback latency when lyrics appear late." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歌词显示延迟时，用于补偿 AirPlay 播放延迟。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歌詞顯示延遲時，用於補償 AirPlay 播放延遲。"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歌詞顯示延遲時，用於補償 AirPlay 播放延遲。"
           }
         }
       }
@@ -693,6 +843,9 @@
         }
       }
     },
+    "Finish Setup" : {
+
+    },
     "Font" : {
 
     },
@@ -722,6 +875,7 @@
 
     },
     "Give Apple Music Permissions" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -744,6 +898,7 @@
       }
     },
     "Give Spotify Permissions" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -764,9 +919,6 @@
           }
         }
       }
-    },
-    "Global keyboard shortcuts" : {
-
     },
     "Granted" : {
 
@@ -860,6 +1012,12 @@
       }
     },
     "Hide when the pointer enters the window" : {
+
+    },
+    "If access was denied, open System Settings → Privacy & Security → Automation and enable the selected music app for LyricChiller." : {
+
+    },
+    "If macOS asks, click Allow. If you previously denied access, open System Settings → Privacy & Security → Automation and enable %@ for LyricChiller." : {
 
     },
     "Increase volume by 5 (Up Arrow)" : {
@@ -963,16 +1121,25 @@
     "LRCLIB" : {
       "shouldTranslate" : false
     },
+    "LRCLIB and NetEase work without an account." : {
+
+    },
     "Lyric" : {
 
     },
     "LyricChiller" : {
 
     },
-    "LyricChiller needs permission to read the selected music app's playback state." : {
+    "LyricChiller can read the song title, artist, and playback position." : {
 
     },
-    "LyricChiller tries this source first, then falls back to other available providers." : {
+    "LyricChiller is receiving playback information from the selected app." : {
+
+    },
+    "LyricChiller needs permission to read the current song and playback position." : {
+
+    },
+    "LyricChiller reads playback from your selected music app and finds matching lyrics." : {
 
     },
     "LyricChiller: Fullscreen" : {
@@ -988,9 +1155,6 @@
         }
       }
     },
-    "LyricChiller: Update 2.3" : {
-
-    },
     "Lyrics" : {
 
     },
@@ -998,6 +1162,9 @@
 
     },
     "Lyrics are provided by third-party services and remain the property of their respective rights holders." : {
+
+    },
+    "Lyrics not available" : {
 
     },
     "Lyrics unavailable." : {
@@ -1045,6 +1212,9 @@
         }
       }
     },
+    "Lyrics will appear here" : {
+
+    },
     "Manage" : {
 
     },
@@ -1066,6 +1236,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手動搜尋歌詞"
+          }
+        }
+      }
+    },
+    "Menu Bar" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "菜单栏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選單列"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選單列"
           }
         }
       }
@@ -1096,6 +1288,7 @@
       }
     },
     "Menubar Size" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -1116,9 +1309,6 @@
           }
         }
       }
-    },
-    "More Options" : {
-
     },
     "Music app" : {
 
@@ -1253,7 +1443,31 @@
         }
       }
     },
+    "Offset applied to Spotify Connect playback." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用于 Spotify Connect 播放的偏移量。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "套用於 Spotify Connect 播放的偏移量。"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "套用於 Spotify Connect 播放的偏移量。"
+          }
+        }
+      }
+    },
     "Offset is %lld ms" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -1274,6 +1488,9 @@
           }
         }
       }
+    },
+    "Open %@ and start a song" : {
+
     },
     "Open Apple Music" : {
       "localizations" : {
@@ -1298,6 +1515,7 @@
       }
     },
     "Open Automation Panel" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -1344,10 +1562,7 @@
     "Open fullscreen lyrics" : {
 
     },
-    "Open Setup" : {
-
-    },
-    "Open setup to grant or check access for the selected music app." : {
+    "Open menu bar controls" : {
 
     },
     "Open Spotify" : {
@@ -1417,6 +1632,41 @@
         }
       }
     },
+    "Open System Settings" : {
+
+    },
+    "Open the current music app" : {
+
+    },
+    "Open the selected player and grant LyricChill access in Automation Settings." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开所选播放器，然后在自动化设置中授予 LyricChill 权限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟所選播放器，然後在自動化設定中授予 LyricChill 權限。"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟所選播放器，然後在自動化設定中授予 LyricChill 權限。"
+          }
+        }
+      }
+    },
+    "Other player" : {
+
+    },
+    "Other players are detected through macOS Now Playing." : {
+
+    },
     "Pause (spacebar)" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1461,6 +1711,9 @@
         }
       }
     },
+    "Permission needed" : {
+
+    },
     "Play (spacebar)" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1486,8 +1739,55 @@
     "Playback" : {
 
     },
+    "Playback detected" : {
+
+    },
+    "Playback timing" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放时间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放時間"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放時間"
+          }
+        }
+      }
+    },
     "Player access" : {
 
+    },
+    "Player not running" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放器未运行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放器未執行"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放器未運行"
+          }
+        }
+      }
     },
     "Please download the [official Spotify desktop client](https://www.spotify.com/in-en/download/mac/)" : {
       "extractionState" : "manual",
@@ -1657,6 +1957,7 @@
 
     },
     "Primary Lyric Source" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -1787,6 +2088,12 @@
     "Reset to Defaults" : {
 
     },
+    "Review" : {
+
+    },
+    "Review onboarding" : {
+
+    },
     "Rewind" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1865,6 +2172,9 @@
     "Select a font" : {
 
     },
+    "Select the provider LyricChiller should try first." : {
+
+    },
     "Selected font" : {
 
     },
@@ -1890,16 +2200,7 @@
         }
       }
     },
-    "Set Up LyricChiller" : {
-
-    },
     "Settings" : {
-
-    },
-    "Settings…" : {
-
-    },
-    "Setup required" : {
 
     },
     "Share Spotify link" : {
@@ -1971,6 +2272,9 @@
         }
       }
     },
+    "Show menu bar icon" : {
+
+    },
     "Show menu bar lyrics" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1993,7 +2297,30 @@
         }
       }
     },
+    "Show song details in menu bar" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在菜单栏显示歌曲详情"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在選單列顯示歌曲詳細資料"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "喺選單列顯示歌曲詳細資料"
+          }
+        }
+      }
+    },
     "Show Song Details in Menubar" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -2015,6 +2342,29 @@
         }
       }
     },
+    "Show the current song title and artist in the menu bar." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在菜单栏显示当前歌曲名称和艺人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在選單列顯示目前歌曲名稱和歌手。"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "喺選單列顯示目前歌曲名稱和歌手。"
+          }
+        }
+      }
+    },
     "Show the translation below the original lyric when a translation is available." : {
 
     },
@@ -2022,6 +2372,9 @@
 
     },
     "Shows this setting" : {
+
+    },
+    "Skip" : {
 
     },
     "Song Name" : {
@@ -2162,7 +2515,13 @@
     "Spotify lyrics" : {
 
     },
+    "Spotify lyrics login is optional." : {
+
+    },
     "Spotify lyrics require a login. LRCLIB and NetEase are available without one." : {
+
+    },
+    "Start playback in an app that shares its Now Playing information with macOS." : {
 
     },
     "Start playback in Spotify or Apple Music" : {
@@ -2218,9 +2577,6 @@
         }
       }
     },
-    "Temporarily hides the karaoke window while the pointer is over it." : {
-
-    },
     "This depends on how much free space you have in your menu bar!" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2243,7 +2599,11 @@
         }
       }
     },
+    "To show lyrics, LyricChiller needs permission to read the current song from the selected music app." : {
+
+    },
     "TODO" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -2610,6 +2970,28 @@
         }
       }
     },
+    "Updates" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新"
+          }
+        }
+      }
+    },
     "Upload LRC File" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2663,7 +3045,47 @@
         }
       }
     },
-    "Welcome to LyricChill! 🎉" : {
+    "Waiting for a player" : {
+
+    },
+    "Waiting for player" : {
+
+    },
+    "Welcome to LyricChiller" : {
+
+    },
+    "When macOS asks to let LyricChiller read playback, click Allow." : {
+
+    },
+    "When menu bar lyrics are hidden or unavailable, show the current song title and artist." : {
+
+    },
+    "Windows" : {
+
+    },
+    "Works with players that share their current song with macOS." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适用于会将当前歌曲信息共享给 macOS 的播放器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "適用於會將目前歌曲資訊分享給 macOS 的播放器。"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "適用於會向 macOS 分享目前歌曲資訊的播放器。"
+          }
+        }
+      }
+    },
+    "Works with QQ Music and other apps that share playback with macOS. You can change this later in Settings → Playback." : {
 
     },
     "WRONG SP DC COOKIE TRY AGAIN ⚠️" : {
@@ -2688,6 +3110,15 @@
         }
       }
     },
+    "You can change lyric sources or connect Spotify later in Settings → Lyrics." : {
+
+    },
+    "You can change the music app later in Settings → Playback." : {
+
+    },
+    "You’re all set" : {
+
+    },
     "You're Logged In 🙂" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2708,97 +3139,6 @@
             "value" : "你已經登入咗 🙂"
           }
         }
-      }
-    },
-    "Playback timing" : {
-      "localizations" : {
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "播放时间" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "播放時間" } },
-        "zh-Hant-HK" : { "stringUnit" : { "state" : "translated", "value" : "播放時間" } }
-      }
-    },
-    "Adjust lyric timing to match Spotify Connect playback." : {
-      "localizations" : {
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "调整歌词同步以匹配 Spotify Connect 播放。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "調整歌詞同步以配合 Spotify Connect 播放。" } },
-        "zh-Hant-HK" : { "stringUnit" : { "state" : "translated", "value" : "調整歌詞同步以配合 Spotify Connect 播放。" } }
-      }
-    },
-    "Offset applied to Spotify Connect playback." : {
-      "localizations" : {
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "应用于 Spotify Connect 播放的偏移量。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "套用於 Spotify Connect 播放的偏移量。" } },
-        "zh-Hant-HK" : { "stringUnit" : { "state" : "translated", "value" : "套用於 Spotify Connect 播放的偏移量。" } }
-      }
-    },
-    "Compensate for AirPlay playback latency when lyrics appear late." : {
-      "localizations" : {
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "歌词显示延迟时，用于补偿 AirPlay 播放延迟。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "歌詞顯示延遲時，用於補償 AirPlay 播放延遲。" } },
-        "zh-Hant-HK" : { "stringUnit" : { "state" : "translated", "value" : "歌詞顯示延遲時，用於補償 AirPlay 播放延遲。" } }
-      }
-    },
-    "Menu Bar" : {
-      "localizations" : {
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "菜单栏" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "選單列" } },
-        "zh-Hant-HK" : { "stringUnit" : { "state" : "translated", "value" : "選單列" } }
-      }
-    },
-    "Show the current song title and artist in the menu bar." : {
-      "localizations" : {
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "在菜单栏显示当前歌曲名称和艺人。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "在選單列顯示目前歌曲名稱和歌手。" } },
-        "zh-Hant-HK" : { "stringUnit" : { "state" : "translated", "value" : "喺選單列顯示目前歌曲名稱和歌手。" } }
-      }
-    },
-    "Updates" : {
-      "localizations" : {
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "更新" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "更新" } },
-        "zh-Hant-HK" : { "stringUnit" : { "state" : "translated", "value" : "更新" } }
-      }
-    },
-    "Check for updates" : {
-      "localizations" : {
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "检查更新" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "檢查更新" } },
-        "zh-Hant-HK" : { "stringUnit" : { "state" : "translated", "value" : "檢查更新" } }
-      }
-    },
-    "Check whether a newer LyricChill version is available." : {
-      "localizations" : {
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "检查是否有更新版本的 LyricChill。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "檢查是否有較新版本的 LyricChill。" } },
-        "zh-Hant-HK" : { "stringUnit" : { "state" : "translated", "value" : "檢查是否有較新版本的 LyricChill。" } }
-      }
-    },
-    "Check Now" : {
-      "localizations" : {
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "立即检查" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "立即檢查" } },
-        "zh-Hant-HK" : { "stringUnit" : { "state" : "translated", "value" : "立即檢查" } }
-      }
-    },
-    "Show song details in menu bar" : {
-      "localizations" : {
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "在菜单栏显示歌曲详情" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "在選單列顯示歌曲詳細資料" } },
-        "zh-Hant-HK" : { "stringUnit" : { "state" : "translated", "value" : "喺選單列顯示歌曲詳細資料" } }
-      }
-    },
-    "Player not running" : {
-      "localizations" : {
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "播放器未运行" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "播放器未執行" } },
-        "zh-Hant-HK" : { "stringUnit" : { "state" : "translated", "value" : "播放器未運行" } }
-      }
-    },
-    "Open the selected player and grant LyricChill access in Automation Settings." : {
-      "localizations" : {
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "打开所选播放器，然后在自动化设置中授予 LyricChill 权限。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "開啟所選播放器，然後在自動化設定中授予 LyricChill 權限。" } },
-        "zh-Hant-HK" : { "stringUnit" : { "state" : "translated", "value" : "開啟所選播放器，然後在自動化設定中授予 LyricChill 權限。" } }
       }
     }
   },

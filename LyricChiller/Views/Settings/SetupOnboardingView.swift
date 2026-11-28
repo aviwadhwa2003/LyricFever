@@ -25,7 +25,7 @@ struct LyricChillerSetupOnboardingView: View {
         switch viewModel.currentPlayer {
         case .spotify: String(localized: "Spotify")
         case .appleMusic: String(localized: "Apple Music")
-        case .other: String(localized: "Other player")
+        case .other: String(localized: "Any Player")
         }
     }
 

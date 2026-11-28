@@ -14,8 +14,7 @@ struct LyricChillerPlaybackSettingsView: View {
             ModularSettingsSection("Playback") {
                 ModularSettingsRow(
                     "Music app",
-                    helperText: "Choose Spotify, Apple Music, or another player that shares playback with macOS.",
-                    keywords: ["Spotify", "Apple Music", "QQ Music", "other player"]
+                    keywords: ["Spotify", "Apple Music", "Any Player", "QQ Music", "other player"]
                 ) {
                     MusicAppPicker(selection: $viewModel.currentPlayer)
                 }
@@ -25,7 +24,7 @@ struct LyricChillerPlaybackSettingsView: View {
                 ModularSettingsRow(
                     "Player access",
                     helperText: viewModel.currentPlayer == .other
-                        ? "Other players are detected through macOS Now Playing."
+                        ? "Works with players that share their current song with macOS."
                         : "To show lyrics, LyricChiller needs permission to read the current song from the selected music app.",
                     warningText: playerIsRunning && !playerIsAuthorized
                         ? "If access was denied, open System Settings → Privacy & Security → Automation and enable the selected music app for LyricChiller."
@@ -63,7 +62,6 @@ struct LyricChillerPlaybackSettingsView: View {
                 if viewModel.currentPlayer == .spotify {
                     ModularSettingsRow(
                         "Spotify Connect Audio Delay",
-                        helperText: "Adjust lyric timing to match Spotify Connect playback.",
                         keywords: ["Spotify", "Connect", "offset", "timing"]
                     ) {
                         Toggle("Spotify Connect Audio Delay", isOn: $viewModel.spotifyConnectDelay)

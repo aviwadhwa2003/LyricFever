@@ -13,7 +13,7 @@ struct MusicAppPicker: View {
             Picker("Music app", selection: $selection) {
                 Text("Spotify").tag(PlayerType.spotify)
                 Text("Apple Music").tag(PlayerType.appleMusic)
-                Text("Other player").tag(PlayerType.other)
+                Text("Any Player").tag(PlayerType.other)
             }
             .labelsHidden()
             .pickerStyle(.segmented)
@@ -45,7 +45,7 @@ private struct MusicAppTabControl: NSViewRepresentable {
 
         control.setLabel(String(localized: "Spotify"), forSegment: 0)
         control.setLabel(String(localized: "Apple Music"), forSegment: 1)
-        control.setLabel(String(localized: "Other player"), forSegment: 2)
+        control.setLabel(String(localized: "Any Player"), forSegment: 2)
         control.target = context.coordinator
         control.action = #selector(Coordinator.selectionChanged(_:))
         control.selectedSegment = PlayerType.allCases.firstIndex(of: selection) ?? 0

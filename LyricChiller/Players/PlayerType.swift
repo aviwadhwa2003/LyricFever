@@ -15,7 +15,7 @@ enum PlayerType: String, CustomStringConvertible, CaseIterable, Identifiable {
             case .appleMusic:
                 return "Apple Music"
             case .other:
-                return "Other player"
+                return "Any Player"
         }
     }
     
