@@ -599,8 +599,10 @@ struct MenubarWindowView: View {
             lyricModifierView
             Divider()
             viewSelector
-            Divider()
-            volumeSlider
+            if viewmodel.currentPlayer != .other {
+                Divider()
+                volumeSlider
+            }
             Divider()
             systemControlView
         }

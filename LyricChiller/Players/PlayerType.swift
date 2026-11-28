@@ -5,7 +5,7 @@
 //  Created by Avi Wadhwa on 2025-07-17.
 //
 
-enum PlayerType: CustomStringConvertible, CaseIterable, Identifiable {
+enum PlayerType: String, CustomStringConvertible, CaseIterable, Identifiable {
     var id: Self { self }
 
     var description: String {
@@ -14,6 +14,8 @@ enum PlayerType: CustomStringConvertible, CaseIterable, Identifiable {
                 return "Spotify"
             case .appleMusic:
                 return "Apple Music"
+            case .other:
+                return "Other player"
         }
     }
     
@@ -23,8 +25,11 @@ enum PlayerType: CustomStringConvertible, CaseIterable, Identifiable {
                 return "spotify"
             case .appleMusic:
                 return "music"
+            case .other:
+                return "waveform"
         }
     }
-    case spotify
-    case appleMusic
+    case spotify = "spotify"
+    case appleMusic = "appleMusic"
+    case other = "other"
 }

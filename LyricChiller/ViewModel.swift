@@ -25,7 +25,8 @@ import MediaRemoteAdapter
     
     // Apple Music Tahoe broken AppleScript workaround
     let musicController = MediaController()
-    private var isAppleMusicArtworkListenerRunning = false
+    @ObservationIgnored var otherPlayer: OtherPlayer!
+    private var isMediaRemoteListenerRunning = false
     private var artworkTrackID: String?
 
     var currentlyPlaying: String?
@@ -47,7 +48,7 @@ import MediaRemoteAdapter
         formatter.zeroFormattingBehavior = [.pad]
         return formatter.string(from: TimeInterval(totalSeconds)) ?? "0:00"
     }
-    private func configureAppleMusicWorkaround() {
+    private func configureMediaRemoteListener() {
         musicController.onTrackInfoReceived = { data in
             print("Track info received")
             Task { @MainActor in
@@ -57,39 +58,82 @@ import MediaRemoteAdapter
 //                } else {
 //                    self.appleMuszxicUniqueIdentifier = data.payload.uniqueIdentifier
 //                }
-                guard self.currentPlayer == .appleMusic else {
+                switch self.currentPlayer {
+                case .appleMusic:
+                    guard data?.payload.applicationName == "Music",
+                          let payload = data?.payload else { return }
+                    self.appleMusicPlayer.artworkImage = payload.artwork
+                    guard self.matchesCurrentAppleMusicTrack(payload) else {
+                        print("Apple Music Artwork Workaround: Ignoring artwork for a different track")
+                        return
+                    }
+                    if let trackID = self.currentlyPlaying,
+                       self.currentlyPlayingName != nil,
+                       let artwork = payload.artwork {
+                        self.applyArtwork(artwork, for: trackID)
+                    }
+                case .other:
+                    self.updateOtherPlayer(with: data)
+                case .spotify:
                     return
-                }
-                guard data?.payload.applicationName == "Music" else {
-                    return
-                }
-                guard let payload = data?.payload else { return }
-                self.appleMusicPlayer.artworkImage = payload.artwork
-                guard self.matchesCurrentAppleMusicTrack(payload) else {
-                    print("Apple Music Artwork Workaround: Ignoring artwork for a different track")
-                    return
-                }
-                if let trackID = self.currentlyPlaying,
-                   self.currentlyPlayingName != nil,
-                   let artwork = payload.artwork {
-                    self.applyArtwork(artwork, for: trackID)
                 }
             }
-            // This will only be called for Apple Music events
         }
-        syncAppleMusicArtworkListener()
+        syncMediaRemoteListener()
     }
 
-    func syncAppleMusicArtworkListener() {
-        let shouldListen = currentPlayer == .appleMusic
-        guard shouldListen != isAppleMusicArtworkListenerRunning else { return }
-
-        if shouldListen {
-            musicController.startListening()
-        } else {
-            musicController.stopListening()
+    func syncMediaRemoteListener() {
+        let shouldListen = currentPlayer != .spotify
+        if shouldListen != isMediaRemoteListenerRunning {
+            if shouldListen {
+                musicController.startListening()
+            } else {
+                musicController.stopListening()
+            }
+            isMediaRemoteListenerRunning = shouldListen
         }
-        isAppleMusicArtworkListenerRunning = shouldListen
+
+        guard shouldListen, currentPlayer == .other else { return }
+        musicController.getTrackInfo { [weak self] trackInfo in
+            Task { @MainActor in
+                self?.updateOtherPlayer(with: trackInfo)
+            }
+        }
+    }
+
+    private func updateOtherPlayer(with trackInfo: TrackInfo?) {
+        guard currentPlayer == .other else { return }
+        guard let payload = trackInfo?.payload,
+              let title = payload.title?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty,
+              payload.bundleIdentifier != "com.spotify.client",
+              payload.bundleIdentifier != "com.apple.Music" else {
+            otherPlayer.update(with: nil)
+            clearPlaybackState()
+            refreshPlayerAuthorization()
+            return
+        }
+
+        otherPlayer.update(with: payload)
+        currentlyPlayingName = title
+        currentlyPlayingArtist = payload.artist
+        currentAlbumName = payload.album
+        duration = otherPlayer.duration ?? 0
+        if let currentTime = otherPlayer.currentTime {
+            self.currentTime = CurrentTimeWithStoredDate(currentTime: currentTime)
+        }
+        if let isPlaying = payload.isPlaying {
+            self.isPlaying = isPlaying
+        }
+        isStopped = false
+
+        let trackID = "now-playing:\(payload.bundleIdentifier ?? payload.applicationName ?? "player"):\(payload.artist ?? ""):\(payload.album ?? ""):\(title)"
+        currentlyPlaying = trackID
+
+        if let artwork = payload.artwork {
+            applyArtwork(artwork, for: trackID)
+        }
+        refreshPlayerAuthorization()
     }
 
     private var appleMusicMetadataTrackID: String? {
@@ -205,6 +249,8 @@ import MediaRemoteAdapter
                 return appleMusicPlayer
             case .spotify:
                 return spotifyPlayer
+            case .other:
+                return otherPlayer
         }
         #else
         return spotifyPlayer
@@ -367,17 +413,13 @@ import MediaRemoteAdapter
     #if os(macOS)
     var currentPlayer: PlayerType {
         get {
-            if self.userDefaultStorage.spotifyOrAppleMusic {
-                return .appleMusic
-            } else {
-                return .spotify
+            if UserDefaults.standard.object(forKey: "selectedMusicPlayer") == nil {
+                return userDefaultStorage.spotifyOrAppleMusic ? .appleMusic : .spotify
             }
+            return PlayerType(rawValue: userDefaultStorage.selectedMusicPlayer) ?? .spotify
         } set {
-            if newValue == .appleMusic {
-                self.userDefaultStorage.spotifyOrAppleMusic = true
-            } else {
-                self.userDefaultStorage.spotifyOrAppleMusic = false
-            }
+            userDefaultStorage.selectedMusicPlayer = newValue.rawValue
+            userDefaultStorage.spotifyOrAppleMusic = newValue == .appleMusic
         }
     }
     #else
@@ -411,7 +453,15 @@ import MediaRemoteAdapter
         default:
             providers = [lRCLyricProvider, spotifyLyricProvider, netEaseLyricProvider]
         }
-        return providers.filter { !($0 is SpotifyLyricProvider) || !userDefaultStorage.cookie.isEmpty }
+        return providers.filter { provider in
+            guard provider is SpotifyLyricProvider else { return true }
+            guard !userDefaultStorage.cookie.isEmpty else { return false }
+            #if os(macOS)
+            return currentPlayer != .other
+            #else
+            return true
+            #endif
+        }
     }
     
     // custom order because LRCLIB is tweaking for the time being
@@ -438,6 +488,11 @@ import MediaRemoteAdapter
         systemLocaleString = Locale.preferredLocaleString() ?? ""
         
         #if os(macOS)
+        if UserDefaults.standard.object(forKey: "selectedMusicPlayer") == nil,
+           let usesAppleMusic = UserDefaults.standard.object(forKey: "spotifyOrAppleMusic") as? Bool {
+            UserDefaults.standard.set(usesAppleMusic ? PlayerType.appleMusic.rawValue : PlayerType.spotify.rawValue, forKey: "selectedMusicPlayer")
+        }
+        otherPlayer = OtherPlayer(mediaController: musicController)
         // Generate user-saved font and load it
         let karaokeFontSize: Double = UserDefaults.standard.double(forKey: "karaokeFontSize")
         let karaokeFontName: String? = UserDefaults.standard.string(forKey: "karaokeFontName")
@@ -452,7 +507,7 @@ import MediaRemoteAdapter
         // Load our CoreData container for Lyrics
         coreDataContainer = NSPersistentContainer(name: "Lyrics")
         
-        configureAppleMusicWorkaround()
+        configureMediaRemoteListener()
         
         coreDataContainer.loadPersistentStores { description, error in
             if let error = error {
@@ -890,6 +945,10 @@ import MediaRemoteAdapter
                     self.currentAlbumName = currentAlbumName
                     self.currentTime = CurrentTimeWithStoredDate(currentTime: 0)
                     print(currentTrack)
+                }
+            case .other:
+                if let payload = otherPlayer.trackInfo {
+                    updateOtherPlayer(with: TrackInfo(payload: payload))
                 }
         }
     }

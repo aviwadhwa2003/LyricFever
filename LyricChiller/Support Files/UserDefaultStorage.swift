@@ -61,6 +61,8 @@ class UserDefaultStorage {
     #if os(macOS)
     @ObservableUserDefault(.init(key: "spotifyOrAppleMusic", defaultValue: false, store: .standard))
     @ObservationIgnored var spotifyOrAppleMusic: Bool
+    @ObservableUserDefault(.init(key: "selectedMusicPlayer", defaultValue: "spotify", store: .standard))
+    @ObservationIgnored var selectedMusicPlayer: String
     #endif
     @ObservableUserDefault(.init(key: "hasOnboarded", defaultValue: false, store: .standard))
     @ObservationIgnored var hasOnboarded: Bool
