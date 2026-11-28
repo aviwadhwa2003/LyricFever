@@ -36,7 +36,6 @@ struct KaraokeSettingsView: View {
 
                 ModularSettingsRow(
                     "Show translated lyrics",
-                    helperText: "Show the translation below the original lyric when a translation is available.",
                     keywords: ["translation", "multilingual"]
                 ) {
                     Toggle("Show translated lyrics", isOn: $karaokeShowMultilingual)

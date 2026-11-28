@@ -3,7 +3,6 @@ import SwiftUI
 
 struct LyricChillerSetupOnboardingView: View {
     @Environment(ViewModel.self) private var viewModel
-    @AppStorage("spotifyOrAppleMusic") private var usesAppleMusic = false
     @State private var currentPage = 0
     @State private var movingForward = true
     @State private var playerAccessRevision = 0
@@ -23,7 +22,11 @@ struct LyricChillerSetupOnboardingView: View {
     }
 
     private var selectedMusicAppName: String {
-        usesAppleMusic ? String(localized: "Apple Music") : String(localized: "Spotify")
+        switch viewModel.currentPlayer {
+        case .spotify: String(localized: "Spotify")
+        case .appleMusic: String(localized: "Apple Music")
+        case .other: String(localized: "Any Player")
+        }
     }
 
     var body: some View {
@@ -34,6 +37,8 @@ struct LyricChillerSetupOnboardingView: View {
                 pageContent
                     .id(currentPage)
                     .transition(pageTransition)
+                    .frame(width: 560)
+                    .frame(maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(.easeInOut(duration: 0.3), value: currentPage)
@@ -72,7 +77,7 @@ struct LyricChillerSetupOnboardingView: View {
             Text("Welcome to LyricChiller")
                 .font(.system(size: 30, weight: .bold, design: .rounded))
 
-            Text("A lyrics companion for Spotify and Apple Music.")
+            Text("A lyrics companion for Spotify, Apple Music, and other music players.")
                 .font(.title3)
                 .foregroundStyle(.secondary)
 
@@ -86,11 +91,13 @@ struct LyricChillerSetupOnboardingView: View {
     }
 
     private var playbackPage: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        @Bindable var viewModel = viewModel
+
+        return VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Choose your music app")
                     .font(.system(size: 28, weight: .bold, design: .rounded))
-                Text("LyricChiller uses this app to find the song you’re listening to and show its lyrics.")
+                Text("LyricChiller reads playback from your selected music app and finds matching lyrics.")
                     .foregroundStyle(.secondary)
             }
 
@@ -98,7 +105,7 @@ struct LyricChillerSetupOnboardingView: View {
                 Text("Music app")
                     .font(.headline)
                 Spacer()
-                MusicAppPicker(selection: $usesAppleMusic)
+                MusicAppPicker(selection: $viewModel.currentPlayer)
             }
             .padding(12)
             .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
@@ -130,23 +137,26 @@ struct LyricChillerSetupOnboardingView: View {
             .padding(16)
             .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
 
-            if playerIsRunning && !playerIsAuthorized {
+            if playerIsRunning && !playerIsAuthorized && viewModel.currentPlayer != .other {
                 Text("If macOS asks, click Allow. If you previously denied access, open System Settings → Privacy & Security → Automation and enable \(selectedMusicAppName) for LyricChiller.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Text("You can change the music app later in Settings → Playback.")
+            Text("You can change the player later in Settings → Playback.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 56)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
     private var playerAccessTitle: some View {
-        if playerIsAuthorized {
+        if viewModel.currentPlayer == .other {
+            Text(playerIsRunning ? "Playback detected" : "Waiting for a player")
+        } else if playerIsAuthorized {
             Text("You’re all set")
         } else if playerIsRunning {
             Text("Allow LyricChiller to read playback")
@@ -157,7 +167,13 @@ struct LyricChillerSetupOnboardingView: View {
 
     @ViewBuilder
     private var playerAccessDescription: some View {
-        if playerIsAuthorized {
+        if viewModel.currentPlayer == .other {
+            if playerIsRunning {
+                Text("LyricChiller is receiving playback information from the selected app.")
+            } else {
+                Text("Start playback in an app that shares its Now Playing information with macOS.")
+            }
+        } else if playerIsAuthorized {
             Text("LyricChiller can read the song title, artist, and playback position.")
         } else if playerIsRunning {
             Text("LyricChiller needs permission to read the current song and playback position.")
@@ -177,12 +193,21 @@ struct LyricChillerSetupOnboardingView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Picker("Primary lyric source", selection: $viewModel.userDefaultStorage.lyricSourcePreference) {
-                Text("LRCLIB").tag("LRCLIB")
-                Text("Spotify").tag("Spotify")
-                Text("NetEase").tag("NetEase")
+            HStack {
+                Text("Primary lyric source")
+                    .font(.headline)
+
+                Spacer(minLength: 16)
+
+                Picker("Primary lyric source", selection: $viewModel.userDefaultStorage.lyricSourcePreference) {
+                    Text("LRCLIB").tag("LRCLIB")
+                    Text("Spotify").tag("Spotify")
+                    Text("NetEase").tag("NetEase")
+                }
+                .labelsHidden()
             }
-            .frame(maxWidth: 360)
+            .padding(12)
+            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
 
             VStack(alignment: .leading, spacing: 8) {
                 Label("LRCLIB and NetEase work without an account.", systemImage: "checkmark.circle.fill")
@@ -199,6 +224,7 @@ struct LyricChillerSetupOnboardingView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 56)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var navigationBar: some View {

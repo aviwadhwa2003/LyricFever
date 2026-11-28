@@ -10,6 +10,7 @@ import SwiftUI
 enum MenubarButtonHighlight {
     case activateSpotify
     case activateAppleMusic
+    case activateOtherPlayer
     case rewind
     case play
     case pause
@@ -43,6 +44,8 @@ enum MenubarButtonHighlight {
                 LocalizedStringKey("Open Spotify")
             case .activateAppleMusic:
                 LocalizedStringKey("Open Apple Music")
+            case .activateOtherPlayer:
+                LocalizedStringKey("Open the current music app")
             case .rewind:
                 LocalizedStringKey("Rewind")
             case .play:

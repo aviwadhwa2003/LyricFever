@@ -110,8 +110,7 @@ struct LyricChillerApp: App {
                 }
             }
             .onChange(of: viewmodel.currentPlayer) {
-                viewmodel.syncAppleMusicArtworkListener()
-                viewmodel.refreshPlayerAuthorization()
+                viewmodel.selectedPlayerDidChange()
             }
             .onChange(of: viewmodel.fullscreen) {
                 if viewmodel.fullscreen {

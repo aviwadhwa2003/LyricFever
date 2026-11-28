@@ -4,8 +4,6 @@ import SwiftUI
 struct LyricChillerPlaybackSettingsView: View {
     @Environment(ViewModel.self) private var viewModel
     @State private var playerAccessRevision = 0
-    @AppStorage("spotifyOrAppleMusic") private var spotifyOrAppleMusic = false
-
     var body: some View {
         @Bindable var viewModel = viewModel
         let _ = playerAccessRevision
@@ -16,16 +14,18 @@ struct LyricChillerPlaybackSettingsView: View {
             ModularSettingsSection("Playback") {
                 ModularSettingsRow(
                     "Music app",
-                    keywords: ["Spotify", "Apple Music", "player"]
+                    keywords: ["Spotify", "Apple Music", "Any Player", "QQ Music", "other player"]
                 ) {
-                    MusicAppPicker(selection: $spotifyOrAppleMusic)
+                    MusicAppPicker(selection: $viewModel.currentPlayer)
                 }
 
                 Divider()
 
                 ModularSettingsRow(
                     "Player access",
-                    helperText: "To show lyrics, LyricChiller needs permission to read the current song from the selected music app.",
+                    helperText: viewModel.currentPlayer == .other
+                        ? "Works with players that share their current song with macOS."
+                        : "To show lyrics, LyricChiller needs permission to read the current song from the selected music app.",
                     warningText: playerIsRunning && !playerIsAuthorized
                         ? "If access was denied, open System Settings → Privacy & Security → Automation and enable the selected music app for LyricChiller."
                         : nil,
@@ -40,7 +40,7 @@ struct LyricChillerPlaybackSettingsView: View {
                                 .accessibilityLabel("Player not running")
                         }
 
-                        Text(playerIsAuthorized ? "Ready" : playerIsRunning ? "Permission needed" : "Player not running")
+                        Text(playerIsAuthorized ? "Ready" : playerIsRunning ? "Permission needed" : viewModel.currentPlayer == .other ? "Waiting for player" : "Player not running")
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
@@ -62,7 +62,6 @@ struct LyricChillerPlaybackSettingsView: View {
                 if viewModel.currentPlayer == .spotify {
                     ModularSettingsRow(
                         "Spotify Connect Audio Delay",
-                        helperText: "Adjust lyric timing to match Spotify Connect playback.",
                         keywords: ["Spotify", "Connect", "offset", "timing"]
                     ) {
                         Toggle("Spotify Connect Audio Delay", isOn: $viewModel.spotifyConnectDelay)
