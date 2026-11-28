@@ -27,6 +27,7 @@ import MediaRemoteAdapter
     let musicController = MediaController()
     @ObservationIgnored var otherPlayer: OtherPlayer!
     private var isMediaRemoteListenerRunning = false
+    private var mediaRemoteBundleIdentifier: String?
     private var artworkTrackID: String?
 
     var currentlyPlaying: String?
@@ -50,64 +51,112 @@ import MediaRemoteAdapter
     }
     private func configureMediaRemoteListener() {
         musicController.onTrackInfoReceived = { data in
-            print("Track info received")
             Task { @MainActor in
-//                if self.appleMusicUniqueIdentifier == data.payload.uniqueIdentifier {
-//                    print("Apple Music Artwork Workaround: Ignoring artwork for existing song")
-//                    return
-//                } else {
-//                    self.appleMuszxicUniqueIdentifier = data.payload.uniqueIdentifier
-//                }
-                switch self.currentPlayer {
-                case .appleMusic:
-                    guard data?.payload.applicationName == "Music",
-                          let payload = data?.payload else { return }
-                    self.appleMusicPlayer.artworkImage = payload.artwork
-                    guard self.matchesCurrentAppleMusicTrack(payload) else {
-                        print("Apple Music Artwork Workaround: Ignoring artwork for a different track")
-                        return
-                    }
-                    if let trackID = self.currentlyPlaying,
-                       self.currentlyPlayingName != nil,
-                       let artwork = payload.artwork {
-                        self.applyArtwork(artwork, for: trackID)
-                    }
-                case .other:
-                    self.updateOtherPlayer(with: data)
-                case .spotify:
-                    return
-                }
+                self.updateSelectedPlayer(with: data)
             }
         }
         syncMediaRemoteListener()
     }
 
     func syncMediaRemoteListener() {
-        let shouldListen = currentPlayer != .spotify
-        if shouldListen != isMediaRemoteListenerRunning {
-            if shouldListen {
-                musicController.startListening()
-            } else {
-                musicController.stopListening()
-            }
-            isMediaRemoteListenerRunning = shouldListen
+        // The selected player must be checked against the system's active Now
+        // Playing source so stale AppleScript metadata cannot represent a
+        // different app's track.
+        if !isMediaRemoteListenerRunning {
+            musicController.startListening()
+            isMediaRemoteListenerRunning = true
         }
 
-        guard shouldListen, currentPlayer == .other else { return }
+        let selectedPlayer = currentPlayer
         musicController.getTrackInfo { [weak self] trackInfo in
             Task { @MainActor in
-                self?.updateOtherPlayer(with: trackInfo)
+                guard self?.currentPlayer == selectedPlayer else { return }
+                self?.updateSelectedPlayer(with: trackInfo)
             }
         }
+    }
+
+    private func updateSelectedPlayer(with trackInfo: TrackInfo?) {
+        guard let payload = trackInfo?.payload else {
+            mediaRemoteBundleIdentifier = nil
+            clearPlaybackState()
+            return
+        }
+
+        mediaRemoteBundleIdentifier = payload.bundleIdentifier
+            ?? (isAppleMusicPayload(payload) ? "com.apple.Music" : nil)
+            ?? (isSpotifyPayload(payload) ? "com.spotify.client" : nil)
+
+        switch currentPlayer {
+        case .appleMusic:
+            guard isAppleMusicPayload(payload) else {
+                clearPlaybackState()
+                return
+            }
+            appleMusicPlayer.artworkImage = payload.artwork
+            if currentlyPlayingName == nil || currentlyPlayingAppleMusicPersistentID == nil {
+                setCurrentProperties()
+            }
+            guard matchesCurrentAppleMusicTrack(payload) else {
+                print("Apple Music Artwork Workaround: Ignoring artwork for a different track")
+                return
+            }
+            if let trackID = currentlyPlaying,
+               currentlyPlayingName != nil,
+               let artwork = payload.artwork {
+                applyArtwork(artwork, for: trackID)
+            }
+        case .spotify:
+            guard isSpotifyPayload(payload) else {
+                clearPlaybackState()
+                return
+            }
+            if currentlyPlaying == nil {
+                setCurrentProperties()
+            }
+        case .other:
+            updateOtherPlayer(with: trackInfo)
+        }
+    }
+
+    private func isAppleMusicPayload(_ payload: TrackInfo.Payload) -> Bool {
+        if let bundleIdentifier = payload.bundleIdentifier {
+            return bundleIdentifier == "com.apple.Music"
+        }
+        return payload.applicationName == "Music"
+    }
+
+    private func isSpotifyPayload(_ payload: TrackInfo.Payload) -> Bool {
+        if let bundleIdentifier = payload.bundleIdentifier {
+            return bundleIdentifier == "com.spotify.client"
+        }
+        return payload.applicationName == "Spotify"
+    }
+
+    private var mediaRemoteSourceMatchesSelection: Bool {
+        switch currentPlayer {
+        case .appleMusic:
+            return mediaRemoteBundleIdentifier == "com.apple.Music"
+        case .spotify:
+            return mediaRemoteBundleIdentifier == "com.spotify.client"
+        case .other:
+            return true
+        }
+    }
+
+    func selectedPlayerDidChange() {
+        mediaRemoteBundleIdentifier = nil
+        otherPlayer.update(with: nil)
+        clearPlaybackState()
+        syncMediaRemoteListener()
+        refreshPlayerAuthorization()
     }
 
     private func updateOtherPlayer(with trackInfo: TrackInfo?) {
         guard currentPlayer == .other else { return }
         guard let payload = trackInfo?.payload,
               let title = payload.title?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !title.isEmpty,
-              payload.bundleIdentifier != "com.spotify.client",
-              payload.bundleIdentifier != "com.apple.Music" else {
+              !title.isEmpty else {
             otherPlayer.update(with: nil)
             clearPlaybackState()
             refreshPlayerAuthorization()
@@ -809,7 +858,7 @@ import MediaRemoteAdapter
     }
     
     func appleMusicPlaybackDidChange(_ notification: Notification) {
-        guard currentPlayer == .appleMusic else {
+        guard currentPlayer == .appleMusic, mediaRemoteSourceMatchesSelection else {
             return
         }
         if notification.userInfo?["Player State"] as? String == "Playing" {
@@ -853,7 +902,7 @@ import MediaRemoteAdapter
     }
     
     func spotifyPlaybackDidChange(_ notification: Notification) {
-        guard currentPlayer == .spotify else {
+        guard currentPlayer == .spotify, mediaRemoteSourceMatchesSelection else {
             return
         }
         if notification.userInfo?["Player State"] as? String == "Stopped" {
@@ -914,7 +963,7 @@ import MediaRemoteAdapter
     }
     
     private func setCurrentProperties() {
-        guard isPlayerRunning else {
+        guard isPlayerRunning, mediaRemoteSourceMatchesSelection else {
             clearPlaybackState()
             return
         }
