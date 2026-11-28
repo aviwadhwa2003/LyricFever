@@ -33,3 +33,16 @@ Consider your audience when writing code annotations and do not assume people wi
 Annotations can be used to show the expected outcomes for the code that they annotate, but the results for the entire code example should be in whichever way best serves the audience: either the introduction for the code example or discussed after the example.
 
 If a code example is changed, check that all annotations are still valid.
+
+## Pull Request Conventions
+
+Fork the repository and make changes on your fork in a feature branch:
+
+If it's a bug fix branch, name it `bugfix/TXXXX_Something` where XXXX is the number of the issue. For instance, `bugfix/T1_SampleIssue`.
+
+If it's a feature branch, create an enhancement issue to announce your intentions, and name it `feat/TXXXX_Something` where XXXX is the number of the issue.
+Submit tests for your changes. For instance, `feat/T1_SampleFeature`.
+
+Update the documentation when creating or modifying features. Test your documentation changes for clarity, concision, and correctness, as well as a clean documentation build.
+
+Pull request descriptions should be as clear as possible and include a reference to all the issues that they address.
