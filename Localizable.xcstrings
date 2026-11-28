@@ -3085,7 +3085,7 @@
         }
       }
     },
-    "Works with QQ Music and other apps that share playback with macOS. You can change this later in Settings → Playback." : {
+    "You can change the player later in Settings → Playback." : {
 
     },
     "WRONG SP DC COOKIE TRY AGAIN ⚠️" : {
@@ -3111,9 +3111,6 @@
       }
     },
     "You can change lyric sources or connect Spotify later in Settings → Lyrics." : {
-
-    },
-    "You can change the music app later in Settings → Playback." : {
 
     },
     "You’re all set" : {
