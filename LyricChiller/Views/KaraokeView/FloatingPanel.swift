@@ -152,12 +152,21 @@ class FloatingPanel<Content: View>: NSPanel {
         var restoredFrame = frame
         restoredFrame.origin = NSPoint(x: savedOrigin[0], y: savedOrigin[1])
 
-        let screenAndOverlap = NSScreen.screens.map { screen in
-            let intersection = screen.visibleFrame.intersection(restoredFrame)
+        let screenCandidates = NSScreen.screens.map { screen in
+            let visibleFrame = screen.visibleFrame
+            let intersection = visibleFrame.intersection(restoredFrame)
             let overlapArea = max(0, intersection.width) * max(0, intersection.height)
-            return (screen, overlapArea)
+            let distanceX = max(0, max(visibleFrame.minX - restoredFrame.maxX, restoredFrame.minX - visibleFrame.maxX))
+            let distanceY = max(0, max(visibleFrame.minY - restoredFrame.maxY, restoredFrame.minY - visibleFrame.maxY))
+            return (screen, overlapArea, distanceX * distanceX + distanceY * distanceY)
         }
-        guard let (screen, overlapArea) = screenAndOverlap.max(by: { $0.1 < $1.1 }), overlapArea > 0 else {
+
+        let screen: NSScreen
+        if let mostOverlapped = screenCandidates.max(by: { $0.1 < $1.1 }), mostOverlapped.1 > 0 {
+            screen = mostOverlapped.0
+        } else if let nearest = screenCandidates.min(by: { $0.2 < $1.2 }) {
+            screen = nearest.0
+        } else {
             return false
         }
 
@@ -210,6 +219,7 @@ class FloatingPanel<Content: View>: NSPanel {
             }
 
             self.setFrameOrigin(newOrigin)
+            savePosition()
             // Don't call super — AppKit would otherwise also try to move the window
         case .leftMouseUp:
             dragStartMouseLocation = nil
