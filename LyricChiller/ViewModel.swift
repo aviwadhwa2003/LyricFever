@@ -446,9 +446,6 @@ import MediaRemoteAdapter
         }
     }
 
-    // Override menubar with an update message
-    var mustUpdateUrgent: Bool = false
-
     // Delayed variable to hook onto for fullscreen (whether to display lyrics or not)
     // Prevents flickering that occurs when we directly bind to currentlyPlayingLyrics.isEmpty()
     var lyricsIsEmptyPostLoad: Bool = true
@@ -574,11 +571,6 @@ import MediaRemoteAdapter
         }
         
         
-        // Check if user must urgently update (overrides menubar)
-        Task {
-            mustUpdateUrgent = await updaterService.urgentUpdateExists
-        }
-
         registerGlobalKeyboardShortcuts()
         
         #endif
