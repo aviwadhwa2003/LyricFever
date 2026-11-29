@@ -544,24 +544,24 @@
         }
       }
     },
-    "Check Now" : {
+    "Check" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "立即检查"
+            "value" : "检查"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "立即檢查"
+            "value" : "檢查"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "立即檢查"
+            "value" : "檢查"
           }
         }
       }

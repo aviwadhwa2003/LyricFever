@@ -11,7 +11,7 @@ struct LyricChillerGeneralSettingsView: View {
         @Bindable var viewModel = viewModel
 
         VStack(alignment: .leading, spacing: 20) {
-            ModularSettingsSection("Menu Bar") {
+            ModularSettingsSection("General") {
                 ModularSettingsRow(
                     "Show menu bar icon",
                     keywords: ["icon", "status item", "controls"]
@@ -138,7 +138,7 @@ struct LyricChillerGeneralSettingsView: View {
                     "Check for updates",
                     keywords: ["update", "version", "manual"]
                 ) {
-                    Button("Check Now") {
+                    Button("Check") {
                         viewModel.updaterService.updaterController.checkForUpdates(nil)
                     }
                 }
