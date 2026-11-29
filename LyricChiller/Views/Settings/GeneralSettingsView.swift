@@ -76,9 +76,9 @@ struct LyricChillerGeneralSettingsView: View {
                     }
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-            }
 
-            ModularSettingsSection("System") {
+                Divider()
+
                 ModularSettingsRow("Launch at login", keywords: ["startup", "launch"]) {
                     LaunchAtLogin.Toggle("")
                         .labelsHidden()
