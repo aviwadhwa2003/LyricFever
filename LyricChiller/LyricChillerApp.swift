@@ -21,27 +21,21 @@ extension NSScreen {
 
 @main
 struct LyricChillerApp: App {
-    @State private var viewmodel: ViewModel
+    @State private var viewmodel = Self.makeViewModel()
+    @AppStorage("showMenubarIcon") private var isMenuBarIconVisible = true
     @NSApplicationDelegateAdaptor(LyricChillerAppDelegate.self) private var appDelegate
     @Environment(\.openWindow) var openWindow
     @Environment(\.openURL) var openURL
 
-    init() {
+    private static func makeViewModel() -> ViewModel {
         LyricChillerPreferencesMigration.migrateLegacyPreferences()
-        _viewmodel = State(initialValue: ViewModel.shared)
-    }
-
-    private var isMenuBarIconVisible: Binding<Bool> {
-        Binding(
-            get: { viewmodel.userDefaultStorage.showMenubarIcon },
-            set: { viewmodel.userDefaultStorage.showMenubarIcon = $0 }
-        )
+        return ViewModel.shared
     }
     
     var body: some Scene {
         @Bindable var viewmodel = viewmodel
 
-        MenuBarExtra(isInserted: isMenuBarIconVisible) {
+        MenuBarExtra(isInserted: $isMenuBarIconVisible) {
             MenubarWindowView()
                 .environment(viewmodel)
         } label: {
