@@ -70,6 +70,7 @@ extension EnvironmentValues {
 
 class FloatingPanel<Content: View>: NSPanel {
     private static var savedOriginDefaultsKey: String { "karaokeWindowOrigin" }
+    private static var screenNumberKey: NSDeviceDescriptionKey { NSDeviceDescriptionKey("NSScreenNumber") }
     @Binding var isPresented: Bool
     private var isSnappedToCenter: Bool = false
     private let snapThreshold: CGFloat = 25.0
@@ -144,46 +145,95 @@ class FloatingPanel<Content: View>: NSPanel {
 
     @discardableResult
     func restorePosition() -> Bool {
-        guard let savedOrigin = UserDefaults.standard.array(forKey: Self.savedOriginDefaultsKey) as? [Double],
-              savedOrigin.count == 2 else {
+        guard let savedValue = UserDefaults.standard.object(forKey: Self.savedOriginDefaultsKey) else {
             return false
         }
 
-        var restoredFrame = frame
-        restoredFrame.origin = NSPoint(x: savedOrigin[0], y: savedOrigin[1])
-
-        let screenCandidates = NSScreen.screens.map { screen in
-            let visibleFrame = screen.visibleFrame
-            let intersection = visibleFrame.intersection(restoredFrame)
-            let overlapArea = max(0, intersection.width) * max(0, intersection.height)
-            let distanceX = max(0, max(visibleFrame.minX - restoredFrame.maxX, restoredFrame.minX - visibleFrame.maxX))
-            let distanceY = max(0, max(visibleFrame.minY - restoredFrame.maxY, restoredFrame.minY - visibleFrame.maxY))
-            return (screen, overlapArea, distanceX * distanceX + distanceY * distanceY)
-        }
-
-        let screen: NSScreen
-        if let mostOverlapped = screenCandidates.max(by: { $0.1 < $1.1 }), mostOverlapped.1 > 0 {
-            screen = mostOverlapped.0
-        } else if let nearest = screenCandidates.min(by: { $0.2 < $1.2 }) {
-            screen = nearest.0
+        let savedPosition: [String: Any]
+        if let dictionary = savedValue as? [String: Any] {
+            savedPosition = dictionary
+        } else if let savedOrigin = savedValue as? [Double], savedOrigin.count == 2 {
+            // Read the original absolute-coordinate format and upgrade it below.
+            savedPosition = [
+                "originX": savedOrigin[0],
+                "originY": savedOrigin[1]
+            ]
         } else {
             return false
         }
 
-        let visibleFrame = screen.visibleFrame
-        let maxX = max(visibleFrame.minX, visibleFrame.maxX - frame.width)
-        let maxY = max(visibleFrame.minY, visibleFrame.maxY - frame.height)
-        let x = min(max(restoredFrame.minX, visibleFrame.minX), maxX)
-        let y = min(max(restoredFrame.minY, visibleFrame.minY), maxY)
+        guard let originX = savedPosition["originX"] as? Double,
+              let originY = savedPosition["originY"] as? Double else {
+            return false
+        }
+
+        let savedOrigin = NSPoint(x: originX, y: originY)
+        let savedFrame = NSRect(origin: savedOrigin, size: frame.size)
+        let savedScreenNumber = (savedPosition["screenNumber"] as? NSNumber)?.uint32Value
+
+        guard let screen = savedScreenNumber.flatMap({ number in
+            NSScreen.screens.first { Self.screenNumber(for: $0) == number }
+        }) ?? Self.screen(for: savedFrame) else {
+            return false
+        }
+
+        let screenFrame = screen.frame
+        let desiredX: CGFloat
+        let desiredY: CGFloat
+        if savedScreenNumber == Self.screenNumber(for: screen),
+           let offsetX = savedPosition["offsetX"] as? Double,
+           let offsetY = savedPosition["offsetY"] as? Double {
+            // Keep the same point on the same display even if the Dock or menu bar
+            // changes the display's visibleFrame between launches.
+            desiredX = screenFrame.minX + offsetX
+            desiredY = screenFrame.minY + offsetY
+        } else {
+            desiredX = savedOrigin.x
+            desiredY = savedOrigin.y
+        }
+
+        let maxX = max(screenFrame.minX, screenFrame.maxX - frame.width)
+        let maxY = max(screenFrame.minY, screenFrame.maxY - frame.height)
+        let x = min(max(desiredX, screenFrame.minX), maxX)
+        let y = min(max(desiredY, screenFrame.minY), maxY)
         setFrameOrigin(NSPoint(x: x, y: y))
+        savePosition()
         return true
     }
 
     private func savePosition() {
-        UserDefaults.standard.set(
-            [Double(frame.origin.x), Double(frame.origin.y)],
-            forKey: Self.savedOriginDefaultsKey
-        )
+        guard let screen = Self.screen(for: frame) else { return }
+
+        var savedPosition: [String: Any] = [
+            "originX": Double(frame.origin.x),
+            "originY": Double(frame.origin.y),
+            "offsetX": Double(frame.origin.x - screen.frame.minX),
+            "offsetY": Double(frame.origin.y - screen.frame.minY)
+        ]
+        if let screenNumber = Self.screenNumber(for: screen) {
+            savedPosition["screenNumber"] = NSNumber(value: screenNumber)
+        }
+        UserDefaults.standard.set(savedPosition, forKey: Self.savedOriginDefaultsKey)
+    }
+
+    private static func screenNumber(for screen: NSScreen) -> UInt32? {
+        (screen.deviceDescription[screenNumberKey] as? NSNumber)?.uint32Value
+    }
+
+    private static func screen(for rect: NSRect) -> NSScreen? {
+        let candidates = NSScreen.screens.map { screen in
+            let screenFrame = screen.frame
+            let intersection = screenFrame.intersection(rect)
+            let overlapArea = max(0, intersection.width) * max(0, intersection.height)
+            let distanceX = max(0, max(screenFrame.minX - rect.maxX, rect.minX - screenFrame.maxX))
+            let distanceY = max(0, max(screenFrame.minY - rect.maxY, rect.minY - screenFrame.maxY))
+            return (screen, overlapArea, distanceX * distanceX + distanceY * distanceY)
+        }
+
+        if let mostOverlapped = candidates.max(by: { $0.1 < $1.1 }), mostOverlapped.1 > 0 {
+            return mostOverlapped.0
+        }
+        return candidates.min(by: { $0.2 < $1.2 })?.0
     }
 
     override func sendEvent(_ event: NSEvent) {
