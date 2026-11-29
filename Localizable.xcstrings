@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "" : {
+      "shouldTranslate" : false
+    },
     "%@, %lld pt" : {
       "localizations" : {
         "en" : {
@@ -3207,6 +3210,28 @@
         }
       }
     },
+    "Spotify connection method" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify 连接方式"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify 連線方式"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify 連接方式"
+          }
+        }
+      }
+    },
     "Spotify Delay" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3357,6 +3382,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請在會向 macOS 分享「正在播放」資訊的應用程式中播放歌曲。"
+          }
+        }
+      }
+    },
+    "Start playback in your selected music app" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在所选音乐应用中开始播放。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在所選音樂應用程式中開始播放。"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在所選音樂應用程式中開始播放。"
           }
         }
       }
@@ -4281,50 +4328,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你已經登入咗 🙂"
-          }
-        }
-      }
-    },
-    "Spotify connection method" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spotify 连接方式"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spotify 連線方式"
-          }
-        },
-        "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spotify 連接方式"
-          }
-        }
-      }
-    },
-    "Start playback in your selected music app" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在所选音乐应用中开始播放。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請在所選音樂應用程式中開始播放。"
-          }
-        },
-        "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請在所選音樂應用程式中開始播放。"
           }
         }
       }
