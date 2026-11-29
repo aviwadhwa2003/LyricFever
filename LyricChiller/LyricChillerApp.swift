@@ -63,7 +63,7 @@ struct LyricChillerApp: App {
             }
             .floatingPanel(isPresented: $viewmodel.isKaraokeWindowPresented) {
                 KaraokeView()
-                    .animation(.easeIn(duration: 0.2))
+                    .animation(.easeIn(duration: 0.2), value: viewmodel.currentlyPlayingLyricsIndex)
                     .environment(viewmodel)
             }
             .onAppear {

@@ -41,7 +41,7 @@ public struct ModularSettingsAnimatedValue: View {
         Text(displayedText)
             .monospacedDigit()
             .contentTransition(.numericText())
-            .onChange(of: text) { newText in
+            .onChange(of: text) { _, newText in
                 withModularSettingsAnimation {
                     displayedText = newText
                 }
@@ -115,10 +115,10 @@ where V: BinaryFloatingPoint, V.Stride: BinaryFloatingPoint {
             VStack(spacing: 6) {
                 HStack {
                     HStack(spacing: ModularSettingsMetrics.labelSpacing) {
-                        Text(modularSettingsHighlightedText(
+                        modularSettingsHighlightedText(
                             text: String(localized: title),
                             query: navigationState.searchText
-                        ))
+                        )
                         if let helperText {
                             ModularSettingsInfoButton(text: helperText)
                         }

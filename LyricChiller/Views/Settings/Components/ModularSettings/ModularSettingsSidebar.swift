@@ -34,13 +34,13 @@ public struct ModularSettingsSidebar<Header: View>: View {
             sidebarHeader
         }
         .onAppear(perform: updateSelectionForSearch)
-        .onChange(of: navigationState.searchText) { _ in
+        .onChange(of: navigationState.searchText) { _, _ in
             updateSelectionForSearch()
         }
-        .onChange(of: navigationState.registeredItems) { _ in
+        .onChange(of: navigationState.registeredItems) { _, _ in
             updateSelectionForSearch()
         }
-        .onChange(of: tabIDs) { _ in
+        .onChange(of: tabIDs) { _, _ in
             updateSelectionForSearch()
         }
     }
@@ -189,11 +189,11 @@ public struct ModularSettingsSidebar<Header: View>: View {
                     .foregroundStyle(resultColor)
                     .padding(.leading, 12)
 
-                Text(modularSettingsHighlightedText(
+                modularSettingsHighlightedText(
                     text: item.localizedTitle,
                     query: searchQuery,
                     color: nil
-                ))
+                )
                 .font(.system(size: 11, weight: .regular))
                 .foregroundStyle(resultColor)
                 .lineLimit(1)

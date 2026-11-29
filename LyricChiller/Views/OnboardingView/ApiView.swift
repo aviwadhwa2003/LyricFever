@@ -58,7 +58,7 @@ struct ApiView: View {
                                     loggedIn = false
                                     ViewModel.shared.userDefaultStorage.cookie = ""
                                     navigationState.webView.load(URLRequest(url: URL(string: "https://www.spotify.com/logout/")!))
-                                    try await Task.sleep(nanoseconds: 2000000000)
+                                    try? await Task.sleep(nanoseconds: 2000000000)
                                     navigationState.webView.load(URLRequest(url: URL(string: "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F")!))
                                 }
                             }
@@ -98,8 +98,6 @@ struct ApiView: View {
                     }
                 }
                 Spacer()
-                NavigationLink(destination: FinalTruncationView(), isActive: $isShowingDetailView) {EmptyView()}
-                    .hidden()
                 if errorMessage != nil, !isLoading {
                     Text("WRONG SP DC COOKIE TRY AGAIN ⚠️")
                         .foregroundStyle(.red)
@@ -128,6 +126,9 @@ struct ApiView: View {
             maxHeight: isSettingsPresentation ? .infinity : nil,
             alignment: .topLeading
         )
+        .navigationDestination(isPresented: $isShowingDetailView) {
+            FinalTruncationView()
+        }
         .navigationBarBackButtonHidden(true)
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("didLogIn"))) { newValue in
             loggedIn = true

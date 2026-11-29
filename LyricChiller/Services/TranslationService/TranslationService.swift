@@ -5,12 +5,14 @@
 //  Created by Avi Wadhwa on 2025-08-04.
 //
 
-import Translation
+@preconcurrency import Translation
 import NaturalLanguage
 
 class TranslationService {
-    static func translationTask(_ session: TranslationSession, request: [TranslationSession.Request]) async -> TranslationResult {
+    @MainActor
+    static func translationTask(_ session: TranslationSession, request: sending [TranslationSession.Request]) async -> TranslationResult {
         print("Translation Service: Translation Task Called")
+        let detectedSourceLanguage = findRealLanguage(for: request)
         do {
             let response = try await session.translations(from: request)
             if let sourceLanguage = response.first?.sourceLanguage, let targetLanguage = response.first?.targetLanguage {
@@ -20,7 +22,7 @@ class TranslationService {
             
         } catch {
             print("Translation Service, couldn't generate response")
-            if let source = findRealLanguage(for: request) {
+            if let source = detectedSourceLanguage {
                 print("Translation Service: Real Language Found: \(String(describing: source.languageCode))")
                 return .needsConfigUpdate(source)
             } else {

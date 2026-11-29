@@ -237,11 +237,11 @@ struct LyricChillerSettingsView: View {
                                             .foregroundColor(resultColor)
                                             .padding(.leading, 12)
 
-                                        Text(modularSettingsHighlightedText(
+                                        modularSettingsHighlightedText(
                                             text: item.localizedTitle,
                                             query: searchText,
                                             color: nil
-                                        ))
+                                        )
                                         .font(.system(size: 11, weight: .regular))
                                         .foregroundColor(resultColor)
                                         .lineLimit(1)

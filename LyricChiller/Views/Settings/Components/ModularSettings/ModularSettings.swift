@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Describes one destination in a modular settings sidebar.
-public struct ModularSettingsTab: Hashable, Identifiable {
+public struct ModularSettingsTab: Hashable, Identifiable, Sendable {
     public let id: String
     public let title: LocalizedStringResource
     public let systemImage: String
@@ -146,7 +146,7 @@ public struct ModularSettingsContainer<Content: View>: View {
                     .padding(ModularSettingsMetrics.containerPadding)
             }
             .environment(\.modularSettingsTab, tab)
-            .onChange(of: navigationState.scrollToItemID) { itemID in
+            .onChange(of: navigationState.scrollToItemID) { _, itemID in
                 guard let itemID else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                     withAnimation { proxy.scrollTo(itemID, anchor: .center) }
@@ -205,10 +205,10 @@ public struct ModularSettingsRow<Content: View>: View {
                             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     }
 
-                    Text(modularSettingsHighlightedText(
+                    modularSettingsHighlightedText(
                         text: String(localized: title),
                         query: navigationState.searchText
-                    ))
+                    )
                     if let helperText { ModularSettingsInfoButton(text: helperText) }
                     if let warningText { ModularSettingsWarningButton(text: warningText) }
                     ModularSettingsRequirementWarning(requirements: requirements)
@@ -389,21 +389,17 @@ public func modularSettingsHighlightedText(
     text: String,
     query: String,
     color: Color? = .blue
-) -> AttributedString {
-    var attributed = AttributedString(text)
-    guard !query.isEmpty else { return attributed }
+) -> Text {
+    guard !query.isEmpty else { return Text(text) }
 
-    var searchStart = attributed.startIndex
-    while searchStart < attributed.endIndex {
-        let remaining = String(attributed[searchStart...].characters)
-        guard let range = remaining.lowercased().range(of: query.lowercased()) else { break }
-        let offset = remaining.distance(from: remaining.startIndex, to: range.lowerBound)
-        let length = remaining.distance(from: range.lowerBound, to: range.upperBound)
-        let start = attributed.index(searchStart, offsetByCharacters: offset)
-        let end = attributed.index(start, offsetByCharacters: length)
-        if let color { attributed[start..<end].foregroundColor = color }
-        attributed[start..<end].inlinePresentationIntent = .stronglyEmphasized
-        searchStart = end
+    var result = Text("")
+    var searchStart = text.startIndex
+    while searchStart < text.endIndex,
+          let range = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: searchStart..<text.endIndex) {
+        result = result + Text(text[searchStart..<range.lowerBound])
+        let match = Text(text[range]).bold()
+        result = result + (color.map { match.foregroundColor($0) } ?? match)
+        searchStart = range.upperBound
     }
-    return attributed
+    return result + Text(text[searchStart...])
 }

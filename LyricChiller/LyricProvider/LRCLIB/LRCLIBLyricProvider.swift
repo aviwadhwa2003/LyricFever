@@ -108,6 +108,7 @@ class LRCLIBLyricProvider: LyricProvider {
         return comps
     }
 
+    @MainActor
     private func fetchSearchResults(trackName: String, artistName: String) async throws -> [LRCLIBLyrics] {
         guard let url = makeComponents(path: "/api/search", items: [
             URLQueryItem(name: "track_name", value: trackName),

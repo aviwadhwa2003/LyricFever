@@ -646,7 +646,7 @@ import MediaRemoteAdapter
             print("Refresh Lyrics: Calling Apple Music Network fetch")
             try await appleMusicNetworkFetch()
         }
-        guard let currentlyPlaying, let currentlyPlayingName, let currentDuration = currentPlayerInstance.durationAsTimeInterval else {
+        guard let currentlyPlaying, let currentlyPlayingName, currentPlayerInstance.durationAsTimeInterval != nil else {
             return
         }
         print("Calling refresh lyrics")
@@ -913,7 +913,7 @@ import MediaRemoteAdapter
             isPlaying = false
             // manually cancels the lyric-updater task bc media is paused
         }
-        print(notification.userInfo?["Track ID"] as? String)
+        print(String(describing: notification.userInfo?["Track ID"] as? String))
         let currentlyPlaying = (notification.userInfo?["Track ID"] as? String)?.spotifyProcessedUrl()
         let currentlyPlayingName = (notification.userInfo?["Name"] as? String)
         if currentlyPlaying != "", currentlyPlayingName != "", let duration = currentPlayerInstance.duration {
@@ -1100,9 +1100,6 @@ import MediaRemoteAdapter
                 Task {
                     try await spotifyPlayer.fixSpotifyLyricDrift()
                 }
-                Task {
-                    try await currentLyricsDriftFix?.value
-                }
             }
             #endif
         }
@@ -1112,9 +1109,6 @@ import MediaRemoteAdapter
             } catch {
                 print("lyrics were canceled \(error)")
             }
-        }
-        Task {
-            try await currentLyricsUpdaterTask?.value
         }
         
     }
@@ -1485,7 +1479,7 @@ extension ViewModel {
             let results = try coreDataContainer.viewContext.fetch(fetchRequest)
             if let persistentIDToSpotify = results.first {
                 // Found the persistentIDToSpotify object with the matching persistentID
-                print("Apple Music CoreData Fetch: Found SpotifyID \(persistentIDToSpotify.spotifyID) for \(persistentIDToSpotify.persistentID)")
+                print("Apple Music CoreData Fetch: Found SpotifyID \(String(describing: persistentIDToSpotify.spotifyID)) for \(String(describing: persistentIDToSpotify.persistentID))")
                 return persistentIDToSpotify.spotifyID
             } else {
                 // No SongObject found with the given trackID

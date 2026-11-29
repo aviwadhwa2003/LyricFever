@@ -32,14 +32,14 @@ public final class ModularSettingsPermissionManager: ObservableObject {
         let screenCapture: Bool
     }
 
-    private struct ObserverRegistration {
+    private struct ObserverRegistration: @unchecked Sendable {
         let center: NotificationCenter
         let token: NSObjectProtocol
     }
 
     private var lastSnapshot: PermissionSnapshot?
     private var notificationObservers: [ObserverRegistration] = []
-    private var refreshWorkItem: DispatchWorkItem?
+    private var refreshTask: Task<Void, Never>?
     private var refreshGeneration = 0
     private var refreshDeadline: Date?
 
@@ -49,7 +49,7 @@ public final class ModularSettingsPermissionManager: ObservableObject {
     }
 
     deinit {
-        refreshWorkItem?.cancel()
+        refreshTask?.cancel()
         for observer in notificationObservers {
             observer.center.removeObserver(observer.token)
         }
@@ -65,7 +65,7 @@ public final class ModularSettingsPermissionManager: ObservableObject {
     /// Reads all permissions without prompting the user.
     public func checkPermissions() {
         let axOptions: NSDictionary = [
-            kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false
+            "AXTrustedCheckOptionPrompt": false
         ]
         let snapshot = PermissionSnapshot(
             accessibility: AXIsProcessTrustedWithOptions(axOptions),
@@ -82,7 +82,7 @@ public final class ModularSettingsPermissionManager: ObservableObject {
 
     public func requestAccessibilityPermission() {
         let axOptions: NSDictionary = [
-            kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true
+            "AXTrustedCheckOptionPrompt": true
         ]
         _ = AXIsProcessTrustedWithOptions(axOptions)
         _ = CGRequestPostEventAccess()
@@ -118,7 +118,7 @@ public final class ModularSettingsPermissionManager: ObservableObject {
 
         NSWorkspace.shared.openApplication(at: applicationURL, configuration: configuration) {
             [weak self] application, error in
-            DispatchQueue.main.async {
+            Task { @MainActor [weak self] in
                 guard error == nil, application != nil else {
                     self?.isRestarting = false
                     return
@@ -138,7 +138,7 @@ public final class ModularSettingsPermissionManager: ObservableObject {
                     object: nil,
                     queue: .main
                 ) { [weak self] _ in
-                    DispatchQueue.main.async {
+                    Task { @MainActor [weak self] in
                         self?.scheduleRefresh(duration: 4, interval: 0.25)
                     }
                 }
@@ -152,7 +152,7 @@ public final class ModularSettingsPermissionManager: ObservableObject {
                     object: nil,
                     queue: .main
                 ) { [weak self] _ in
-                    DispatchQueue.main.async {
+                    Task { @MainActor [weak self] in
                         self?.scheduleRefresh(duration: 90, interval: 0.5)
                     }
                 }
@@ -167,7 +167,7 @@ public final class ModularSettingsPermissionManager: ObservableObject {
                     object: nil,
                     queue: .main
                 ) { [weak self] _ in
-                    DispatchQueue.main.async {
+                    Task { @MainActor [weak self] in
                         self?.scheduleRefresh(duration: 4, interval: 0.25)
                     }
                 }
@@ -181,7 +181,7 @@ public final class ModularSettingsPermissionManager: ObservableObject {
                     object: nil,
                     queue: .main
                 ) { [weak self] _ in
-                    DispatchQueue.main.async {
+                    Task { @MainActor [weak self] in
                         self?.scheduleRefresh(duration: 4, interval: 0.25)
                     }
                 }
@@ -195,7 +195,7 @@ public final class ModularSettingsPermissionManager: ObservableObject {
                     object: nil,
                     queue: .main
                 ) { [weak self] _ in
-                    DispatchQueue.main.async {
+                    Task { @MainActor [weak self] in
                         self?.scheduleRefresh(duration: 10, interval: 0.5)
                     }
                 }
@@ -210,7 +210,7 @@ public final class ModularSettingsPermissionManager: ObservableObject {
             return
         }
 
-        refreshWorkItem?.cancel()
+        refreshTask?.cancel()
         refreshGeneration += 1
         let generation = refreshGeneration
         refreshDeadline = requestedDeadline
@@ -226,25 +226,22 @@ public final class ModularSettingsPermissionManager: ObservableObject {
 
         let remaining = deadline.timeIntervalSinceNow
         guard remaining > 0 else {
-            refreshWorkItem = nil
+            refreshTask = nil
             refreshDeadline = nil
             return
         }
 
-        let workItem = DispatchWorkItem { [weak self] in
-            guard let self,
-                  generation == self.refreshGeneration else {
+        refreshTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(min(interval, remaining)))
+            } catch {
                 return
             }
 
-            self.refreshWorkItem = nil
+            guard let self, generation == self.refreshGeneration else { return }
+            self.refreshTask = nil
             self.checkPermissions()
             self.scheduleRefreshStep(generation: generation, interval: interval)
         }
-        refreshWorkItem = workItem
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + min(interval, remaining),
-            execute: workItem
-        )
     }
 }

@@ -13,13 +13,14 @@ import SwiftUI
 
 // MARK: - Constants / font helpers
 
-private let primaryFont     = NSFont.boldSystemFont(ofSize: 40)
-private let translationFont = NSFont.systemFont(ofSize: 33, weight: .semibold)
+@MainActor private let primaryFont     = NSFont.boldSystemFont(ofSize: 40)
+@MainActor private let translationFont = NSFont.systemFont(ofSize: 33, weight: .semibold)
 private let cellPad:     CGFloat = 20
 private let labelGap:    CGFloat = 3
 private let trailInset:  CGFloat = 100
 
 /// Height of a single wrapped text block at a given width.
+@MainActor
 private func textHeight(_ text: String, font: NSFont, width: CGFloat) -> CGFloat {
     guard width > 0 else { return ceil(font.pointSize * 1.4) }
     let attrs: [NSAttributedString.Key: Any] = [.font: font]
@@ -31,6 +32,7 @@ private func textHeight(_ text: String, font: NSFont, width: CGFloat) -> CGFloat
 }
 
 /// Total height for one lyric cell at the given cell width.
+@MainActor
 private func rowHeight(primary: String, translation: String?, cellWidth: CGFloat) -> CGFloat {
     let textW = cellWidth - 2 * cellPad
     guard textW > 0 else { return cellPad * 2 + 50 }
@@ -247,6 +249,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
 
     // MARK: Coordinator
 
+    @MainActor
     class Coordinator: NSObject {
         var scrollView:   NonScrollableScrollView!
         var documentView: LyricsDocumentView!
