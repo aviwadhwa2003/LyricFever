@@ -21,16 +21,27 @@ extension NSScreen {
 
 @main
 struct LyricChillerApp: App {
-    @State var viewmodel = ViewModel.shared
-    @AppStorage("showMenubarIcon") private var isMenuBarIconVisible = true
+    @State private var viewmodel: ViewModel
     @NSApplicationDelegateAdaptor(LyricChillerAppDelegate.self) private var appDelegate
     @Environment(\.openWindow) var openWindow
     @Environment(\.openURL) var openURL
+
+    init() {
+        LyricChillerPreferencesMigration.migrateLegacyPreferences()
+        _viewmodel = State(initialValue: ViewModel.shared)
+    }
+
+    private var isMenuBarIconVisible: Binding<Bool> {
+        Binding(
+            get: { viewmodel.userDefaultStorage.showMenubarIcon },
+            set: { viewmodel.userDefaultStorage.showMenubarIcon = $0 }
+        )
+    }
     
     var body: some Scene {
         @Bindable var viewmodel = viewmodel
 
-        MenuBarExtra(isInserted: $isMenuBarIconVisible) {
+        MenuBarExtra(isInserted: isMenuBarIconVisible) {
             MenubarWindowView()
                 .environment(viewmodel)
         } label: {
@@ -199,6 +210,35 @@ struct LyricChillerApp: App {
                 }
         }
         .windowResizability(.contentSize)
+    }
+}
+
+private enum LyricChillerPreferencesMigration {
+    private static let legacyBundleIdentifier = "dev.mqiu.LyricChill"
+    private static let migrationCompletedKey = "didMigrateLyricChillPreferences"
+
+    static func migrateLegacyPreferences() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: migrationCompletedKey) else { return }
+
+        defer {
+            defaults.set(true, forKey: migrationCompletedKey)
+        }
+
+        guard let currentBundleIdentifier = Bundle.main.bundleIdentifier,
+              currentBundleIdentifier != legacyBundleIdentifier,
+              let legacyPreferences = UserDefaults(suiteName: legacyBundleIdentifier)?
+                .persistentDomain(forName: legacyBundleIdentifier),
+              !legacyPreferences.isEmpty else {
+            return
+        }
+
+        var currentPreferences = defaults.persistentDomain(forName: currentBundleIdentifier) ?? [:]
+        for (key, value) in legacyPreferences where currentPreferences[key] == nil {
+            currentPreferences[key] = value
+        }
+
+        defaults.setPersistentDomain(currentPreferences, forName: currentBundleIdentifier)
     }
 }
 
