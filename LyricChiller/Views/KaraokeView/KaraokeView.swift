@@ -67,13 +67,6 @@ struct KaraokeView: View {
         }
     }
 
-    private var animatedLyricsView: some View {
-        lyricsView()
-            .id(viewmodel.currentlyPlayingLyricsIndex)
-            .transition(.opacity)
-            .animation(.easeIn(duration: 0.2), value: viewmodel.currentlyPlayingLyricsIndex)
-    }
-
     private var currentBackgroundColor: Color {
         guard karaokeUseAlbumColor, let albumColor = viewmodel.currentBackground else {
             return Color(NSColor(hexString: fixedKaraokeColorHex)!)
@@ -83,7 +76,8 @@ struct KaraokeView: View {
 
     var body: some View {
         if #available(macOS 26.0, *) {
-            animatedLyricsView
+            lyricsView()
+                .id(viewmodel.currentlyPlayingLyricsIndex)
                 .lineLimit(2)
                 .foregroundStyle(useForcedWhiteText ? Color.white : Color.primary)
                 .minimumScaleFactor(0.9)
@@ -105,7 +99,8 @@ struct KaraokeView: View {
                 .multilineTextAlignment(.center)
                 .frame(minWidth: 800, maxWidth: 800, minHeight: 100, maxHeight: 100, alignment: .center)
         } else {
-            animatedLyricsView
+            lyricsView()
+                .id(viewmodel.currentlyPlayingLyricsIndex)
                 .lineLimit(2)
                 .foregroundStyle(useForcedWhiteText ? Color.white : Color.primary)
                 .minimumScaleFactor(0.9)
