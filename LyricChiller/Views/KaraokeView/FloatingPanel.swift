@@ -192,10 +192,13 @@ class FloatingPanel<Content: View>: NSPanel {
             desiredY = savedOrigin.y
         }
 
-        let maxX = max(screenFrame.minX, screenFrame.maxX - frame.width)
-        let maxY = max(screenFrame.minY, screenFrame.maxY - frame.height)
-        let x = min(max(desiredX, screenFrame.minX), maxX)
-        let y = min(max(desiredY, screenFrame.minY), maxY)
+        let desiredFrame = NSRect(origin: NSPoint(x: desiredX, y: desiredY), size: frame.size)
+        let visibleFrame = screen.visibleFrame
+        let placementBounds = visibleFrame.contains(desiredFrame) ? screenFrame : visibleFrame
+        let maxX = max(placementBounds.minX, placementBounds.maxX - frame.width)
+        let maxY = max(placementBounds.minY, placementBounds.maxY - frame.height)
+        let x = min(max(desiredX, placementBounds.minX), maxX)
+        let y = min(max(desiredY, placementBounds.minY), maxY)
         setFrameOrigin(NSPoint(x: x, y: y))
         savePosition()
         return true
