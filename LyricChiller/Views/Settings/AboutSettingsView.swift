@@ -42,6 +42,21 @@ struct LyricChillerAboutSettingsView: View {
                     title: "LyricChiller on GitHub",
                     url: URL(string: "https://github.com/gitmichaelqiu/LyricChiller")!
                 )
+
+                LyricChillerAboutLinkRow(
+                    title: "Original LyricFever project",
+                    url: URL(string: "https://github.com/aviwad/LyricFever")!
+                )
+
+                LyricChillerAboutLinkRow(
+                    title: "Releases and downloads",
+                    url: URL(string: "https://github.com/gitmichaelqiu/LyricChiller/releases")!
+                )
+
+                LyricChillerAboutLinkRow(
+                    title: "Report a problem",
+                    url: URL(string: "https://github.com/gitmichaelqiu/LyricChiller/issues")!
+                )
             }
 
             VStack(alignment: .leading, spacing: 12) {
