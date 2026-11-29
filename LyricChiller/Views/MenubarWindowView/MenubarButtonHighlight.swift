@@ -75,7 +75,7 @@ enum MenubarButtonHighlight {
             case .search:
                 LocalizedStringKey("Manual lyric search")
             case .translate:
-                LocalizedStringKey("Translation options")
+                LocalizedStringKey("Translation Options")
             case .translateEnabled:
                 LocalizedStringKey("Translation Enabled")
             case .translationFail:

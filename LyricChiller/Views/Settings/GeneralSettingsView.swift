@@ -63,7 +63,7 @@ struct LyricChillerGeneralSettingsView: View {
                                     "Menu bar lyric length",
                                     keywords: ["truncation", "characters", "display"]
                                 ) {
-                                    Picker("", selection: $truncationLength) {
+                                    Picker("Menu bar lyric length", selection: $truncationLength) {
                                         ForEach([30, 40, 50, 60], id: \.self) { length in
                                             Text("\(length) characters").tag(length)
                                         }

@@ -109,7 +109,7 @@ struct MenubarWindowView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("No music playing")
                         .font(.headline)
-                    Text("Start playback in Spotify or Apple Music")
+                    Text("Start playback in your selected music app")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)

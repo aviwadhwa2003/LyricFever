@@ -71,7 +71,7 @@ public struct ModularSettingsSidebar<Header: View>: View {
     private var sidebarContent: some View {
         Section {
             if matchingTabs.isEmpty {
-                Text("No Results")
+                Text("No results")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 8)

@@ -40,7 +40,7 @@ struct LyricChillerPlaybackSettingsView: View {
                                 .accessibilityLabel("Player not running")
                         }
 
-                        Text(playerIsAuthorized ? "Ready" : playerIsRunning ? "Permission needed" : viewModel.currentPlayer == .other ? "Waiting for player" : "Player not running")
+                        Text(playerIsAuthorized ? "Ready" : playerIsRunning ? "Permission needed" : viewModel.currentPlayer == .other ? "Waiting for a player" : "Player not running")
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)

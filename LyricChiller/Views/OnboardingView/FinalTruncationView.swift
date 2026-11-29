@@ -37,7 +37,7 @@ struct FinalTruncationView: View {
                 Spacer()
                 Picker("Truncation Length", selection: $truncationLength) {
                     ForEach(allTruncations, id:\.self) { oneThing in
-                        Text("\(oneThing) Characters")
+                        Text("\(oneThing) characters")
                     }
                 }
                 .pickerStyle(.radioGroup)

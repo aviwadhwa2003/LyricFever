@@ -23,10 +23,11 @@ struct ApiView: View {
         VStack(alignment: .leading, spacing: 16) {
             StepView(title: "Connect Spotify (Optional)", description: "Spotify lyrics require a login. LRCLIB and NetEase are available without one.")
             
-            Picker("", selection: $loginMethod) {
+            Picker("Spotify connection method", selection: $loginMethod) {
                 Text("Spotify Login").tag(true)
                 Text("API Key: Advanced").tag(false)
             }
+            .labelsHidden()
             .pickerStyle(.segmented)
             
             if loginMethod {

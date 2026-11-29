@@ -13,7 +13,7 @@ struct LyricChillerLyricsSettingsView: View {
                     "Primary lyric source",
                     keywords: ["LRCLIB", "Spotify", "NetEase", "provider"]
                 ) {
-                    Picker("", selection: $viewModel.userDefaultStorage.lyricSourcePreference) {
+                    Picker("Primary lyric source", selection: $viewModel.userDefaultStorage.lyricSourcePreference) {
                         Text("LRCLIB").tag("LRCLIB")
                         Text("Spotify").tag("Spotify")
                         Text("NetEase").tag("NetEase")
