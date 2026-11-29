@@ -38,25 +38,28 @@ struct LyricChillerAboutSettingsView: View {
                 Text("Links")
                     .font(.headline)
 
-                LyricChillerAboutLinkRow(
-                    title: "LyricChiller on GitHub",
-                    url: URL(string: "https://github.com/gitmichaelqiu/LyricChiller")!
-                )
-
-                LyricChillerAboutLinkRow(
-                    title: "Original LyricFever project",
-                    url: URL(string: "https://github.com/aviwad/LyricFever")!
-                )
-
-                LyricChillerAboutLinkRow(
-                    title: "Releases and downloads",
-                    url: URL(string: "https://github.com/gitmichaelqiu/LyricChiller/releases")!
-                )
-
-                LyricChillerAboutLinkRow(
-                    title: "Report a problem",
-                    url: URL(string: "https://github.com/gitmichaelqiu/LyricChiller/issues")!
-                )
+                VStack(alignment: .leading, spacing: 8) {
+                    LyricChillerAboutLinkRow(
+                        title: "Report an issue",
+                        url: URL(string: "https://github.com/gitmichaelqiu/LyricChiller/issues")!
+                    )
+                    LyricChillerAboutLinkRow(
+                        title: "LyricChiller's GitHub",
+                        url: URL(string: "https://github.com/gitmichaelqiu/LyricChiller")!
+                    )
+                    LyricChillerAboutLinkRow(
+                        title: "Original LyricFever's GitHub",
+                        url: URL(string: "https://github.com/aviwad/LyricFever")!
+                    )
+                    LyricChillerAboutLinkRow(
+                        title: "My website",
+                        url: URL(string: "https://mqiu.dev")!
+                    )
+                    LyricChillerAboutLinkRow(
+                        title: "My GitHub",
+                        url: URL(string: "https://github.com/gitmichaelqiu")!
+                    )
+                }
             }
 
             VStack(alignment: .leading, spacing: 12) {
