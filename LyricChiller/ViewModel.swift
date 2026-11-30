@@ -352,11 +352,15 @@ import MediaRemoteAdapter
 
     var isKaraokeWindowPresented: Bool {
         get {
-            (displayKaraoke || karaokeWindowManuallyPresented) && !karaokeModeHovering
+            (shouldAutomaticallyPresentKaraoke || karaokeWindowManuallyPresented) && !karaokeModeHovering
         }
         set {
-            karaokeWindowManuallyPresented = newValue && !displayKaraoke
+            karaokeWindowManuallyPresented = newValue && !shouldAutomaticallyPresentKaraoke
         }
+    }
+
+    private var shouldAutomaticallyPresentKaraoke: Bool {
+        userDefaultStorage.karaoke && currentlyPlayingName != nil
     }
 
     func toggleKaraokeWindow() {
