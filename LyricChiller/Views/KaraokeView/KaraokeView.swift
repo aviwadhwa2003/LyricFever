@@ -44,7 +44,7 @@ struct KaraokeView: View {
 
     @ViewBuilder
     func lyricsView() -> some View {
-        if let currentlyPlayingLyricsIndex = viewmodel.currentlyPlayingLyricsIndex {
+        if viewmodel.isPlaying, let currentlyPlayingLyricsIndex = viewmodel.currentlyPlayingLyricsIndex {
             if viewmodel.translationExists {
                 if viewmodel.userDefaultStorage.karaokeShowMultilingual,
                    originalAndTranslationAreDifferent(for: currentlyPlayingLyricsIndex) {
@@ -59,7 +59,7 @@ struct KaraokeView: View {
         } else {
             if viewmodel.currentlyPlayingName == nil {
                 Text("No music playing")
-            } else if !viewmodel.currentlyPlayingLyrics.isEmpty || viewmodel.isFetching {
+            } else if viewmodel.isPlaying && (!viewmodel.currentlyPlayingLyrics.isEmpty || viewmodel.isFetching) {
                 Text("Lyrics will appear here")
             } else {
                 EmptyView()
