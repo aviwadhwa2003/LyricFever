@@ -230,6 +230,58 @@ struct MenubarWindowView: View {
     private var karaokeWindowButtonState: ButtonState {
         viewmodel.isKaraokeWindowPresented ? .enabled : .clickable
     }
+
+    private var refreshControlHighlight: MenubarButtonHighlight {
+        switch refreshState {
+        case .loading:
+            .refreshingLyrics
+        case .disabled:
+            .none
+        case .clickable:
+            .refreshLyrics
+        default:
+            .none
+        }
+    }
+
+    private var translationControlHighlight: MenubarButtonHighlight {
+        switch translationState {
+        case .enabled:
+            .translateEnabled
+        case .disabled:
+            .translationUnavailable
+        case .loading:
+            .translationLoading
+        case .clickable:
+            .translate
+        case .missing:
+            .translationFail
+        }
+    }
+
+    private var lyricFileControlHighlight: MenubarButtonHighlight {
+        guard deleteOrUploadState != .disabled else { return .none }
+        return viewmodel.lyricsIsEmptyPostLoad ? .upload : .delete
+    }
+
+    private var currentHoveredDescription: LocalizedStringKey {
+        switch currentHoveredItem {
+        case .showMenuBarLyrics, .hideMenuBarLyrics:
+            lyricsControlHighlight.description
+        case .showKaraokeWindow, .hideKaraokeWindow:
+            karaokeControlHighlight.description
+        case .play, .pause:
+            (viewmodel.isPlaying ? MenubarButtonHighlight.pause : .play).description
+        case .refreshLyrics, .refreshingLyrics:
+            refreshControlHighlight.description
+        case .translate, .translateEnabled, .translationFail, .translationLoading, .translationUnavailable:
+            translationControlHighlight.description
+        case .upload, .delete:
+            lyricFileControlHighlight.description
+        default:
+            currentHoveredItem.description
+        }
+    }
     
     
     @ViewBuilder
@@ -415,20 +467,7 @@ struct MenubarWindowView: View {
             }
             .disabled(refreshState == .loading)
             .onHover { isHovering in
-                if isHovering {
-                    switch refreshState {
-                        case .loading:
-                            currentHoveredItem = .refreshingLyrics
-                        case .disabled:
-                            currentHoveredItem = .none
-                        case .clickable:
-                            currentHoveredItem = .refreshLyrics
-                        default:
-                            currentHoveredItem = .none
-                    }
-                } else {
-                    currentHoveredItem = .none
-                }
+                currentHoveredItem = isHovering ? refreshControlHighlight : .none
             }
             SmallMenubarButton(buttonText: "", imageText: "magnifyingglass", buttonState: searchState) {
                 NSApplication.shared.activate(ignoringOtherApps: true)
@@ -449,22 +488,7 @@ struct MenubarWindowView: View {
             .disabled(translationState == .disabled)
             .buttonStyle(SmallMenubarButtonStyle(imageText: "translate", buttonState: translationState))
             .onHover { isHovering in
-                if isHovering {
-                    switch translationState {
-                        case .enabled:
-                            currentHoveredItem = .translateEnabled
-                        case .disabled:
-                            currentHoveredItem = .translationUnavailable
-                        case .loading:
-                            currentHoveredItem = .translationLoading
-                        case .clickable:
-                            currentHoveredItem = .translate
-                        case .missing:
-                            currentHoveredItem = .translationFail
-                    }
-                } else {
-                    currentHoveredItem = .none
-                }
+                currentHoveredItem = isHovering ? translationControlHighlight : .none
             }
             SmallMenubarButton(buttonText: "", imageText: viewmodel.lyricsIsEmptyPostLoad ? "arrow.up.document" : "trash", buttonState: deleteOrUploadState) {
                 if viewmodel.lyricsIsEmptyPostLoad {
@@ -482,15 +506,7 @@ struct MenubarWindowView: View {
             }
             .disabled(viewmodel.isFetching)
             .onHover { isHovering in
-                if isHovering {
-                    if viewmodel.lyricsIsEmptyPostLoad {
-                        currentHoveredItem = .upload
-                    } else {
-                        currentHoveredItem = .delete
-                    }
-                } else {
-                    currentHoveredItem = .none
-                }
+                currentHoveredItem = isHovering ? lyricFileControlHighlight : .none
             }
             .contentTransition(.symbolEffect(.replace))
         }
@@ -522,7 +538,7 @@ struct MenubarWindowView: View {
                     .opacity(0.8)
             }
             Spacer()
-            Text(currentHoveredItem.description)
+            Text(currentHoveredDescription)
                 .minimumScaleFactor(0.8)
                 .textCase(.uppercase)
                 .font(.system(size: 12, weight: .light, design: .monospaced))
