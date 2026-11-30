@@ -11,12 +11,23 @@ import ColorKit
 
 struct KaraokeView: View {
     @Environment(ViewModel.self) var viewmodel
+    @Environment(\.floatingPanel) private var floatingPanel
     @AppStorage("karaokeTransparency") var karaokeTransparency: Double = 50
     @AppStorage("karaokeUseAlbumColor") var karaokeUseAlbumColor: Bool = true
     @AppStorage("fixedKaraokeColorHex") var fixedKaraokeColorHex: String = "#2D3CCC"
 
     private var useForcedWhiteText: Bool {
         karaokeTransparency / 100 > 0.35
+    }
+
+    private func updateHoverState(_ isHovering: Bool) {
+        guard viewmodel.userDefaultStorage.karaokeModeHoveringSetting else { return }
+        if !isHovering,
+           let floatingPanel,
+           floatingPanel.frame.contains(NSEvent.mouseLocation) {
+            return
+        }
+        viewmodel.karaokeModeHovering = isHovering
     }
 
     func currentWords(for currentlyPlayingLyricsIndex: Int) -> String {
@@ -91,11 +102,7 @@ struct KaraokeView: View {
                 }
                 .glassEffect(in: .rect(cornerRadius: 16))
                 .cornerRadius(16)
-                .onHover { hover in
-                    if viewmodel.userDefaultStorage.karaokeModeHoveringSetting {
-                        viewmodel.karaokeModeHovering = hover
-                    }
-                }
+                .onHover(perform: updateHoverState)
                 .multilineTextAlignment(.center)
                 .frame(minWidth: 800, maxWidth: 800, minHeight: 100, maxHeight: 100, alignment: .center)
         } else {
@@ -118,11 +125,7 @@ struct KaraokeView: View {
                         .cornerRadius(16)
                         .ignoresSafeArea()
                 }
-                .onHover { hover in
-                    if viewmodel.userDefaultStorage.karaokeModeHoveringSetting {
-                        viewmodel.karaokeModeHovering = hover
-                    }
-                }
+                .onHover(perform: updateHoverState)
                 .multilineTextAlignment(.center)
                 .frame(minWidth: 800, maxWidth: 800, minHeight: 100, maxHeight: 100, alignment: .center)
         }

@@ -38,21 +38,22 @@ struct FloatingPanelModifier<PanelContent: View>: ViewModifier {
                 panel = nil
             }.onChange(of: isPresented) {
                 if isPresented {
-                    panel?.orderFront(nil)
                     panel?.fadeIn()
                 } else {
-                    panel?.fadeOut()
+                    let shouldTrackPointerExit = ViewModel.shared.userDefaultStorage.karaoke
+                        && ViewModel.shared.karaokeModeHovering
+                    panel?.fadeOut(keepingHoverTracking: shouldTrackPointerExit)
                 }
             }
             .onChange(of: ViewModel.shared.userDefaultStorage.karaoke) {
                 if !ViewModel.shared.userDefaultStorage.karaoke {
-                    panel?.close()
+                    ViewModel.shared.karaokeModeHovering = false
+                    panel?.fadeOut()
                 }
             }
     }
  
     func present() {
-        panel?.orderFront(nil)
         panel?.fadeIn()
     }
 }
@@ -76,6 +77,9 @@ class FloatingPanel<Content: View>: NSPanel {
     private let snapThreshold: CGFloat = 25.0
     private var dragStartMouseLocation: NSPoint?
     private var dragStartWindowOrigin: NSPoint?
+    private var visibilityTransitionID = 0
+    private var hoverExitGlobalMonitor: Any?
+    private var hoverExitLocalMonitor: Any?
 
     init(view: () -> Content,
              contentRect: NSRect,
@@ -98,6 +102,7 @@ class FloatingPanel<Content: View>: NSPanel {
         isMovableByWindowBackground = false
         hidesOnDeactivate = false
         backgroundColor = NSColor.clear
+        ignoresMouseEvents = false
         standardWindowButton(.miniaturizeButton)?.isHidden = true
         standardWindowButton(.zoomButton)?.isHidden = true
         contentView = NSHostingView(rootView: view()
@@ -110,26 +115,100 @@ class FloatingPanel<Content: View>: NSPanel {
     }
     
     func fadeIn() {
+        visibilityTransitionID += 1
+        stopHoverExitTracking()
+        ignoresMouseEvents = false
+        orderFront(nil)
         self.alphaValue = 0.0
-        self.animator().alphaValue = 1.0
+        NSAnimationContext.runAnimationGroup { animation in
+            animation.duration = 0.15
+            self.animator().alphaValue = 1.0
+        }
     }
     
-    func fadeOut() {
+    func fadeOut(keepingHoverTracking: Bool = false) {
+        visibilityTransitionID += 1
+        let transitionID = visibilityTransitionID
         NSAnimationContext.runAnimationGroup { animation in
             animation.duration = 0.1
+            animation.completionHandler = { [weak self] in
+                guard let self,
+                      self.visibilityTransitionID == transitionID,
+                      !self.isPresented else { return }
+
+                self.alphaValue = 0
+                if keepingHoverTracking,
+                   ViewModel.shared.userDefaultStorage.karaoke,
+                   ViewModel.shared.karaokeModeHovering {
+                    self.ignoresMouseEvents = true
+                    self.startHoverExitTracking()
+                } else {
+                    self.stopHoverExitTracking()
+                    self.ignoresMouseEvents = false
+                    self.orderOut(nil)
+                }
+            }
             self.animator().alphaValue = 0.0
         }
+    }
+
+    private func startHoverExitTracking() {
+        guard hoverExitGlobalMonitor == nil, hoverExitLocalMonitor == nil else { return }
+        let eventMask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        hoverExitGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: eventMask) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.restoreAfterPointerLeaves()
+            }
+        }
+        hoverExitLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: eventMask) { [weak self] event in
+            self?.restoreAfterPointerLeaves()
+            return event
+        }
+        restoreAfterPointerLeaves()
+    }
+
+    private func stopHoverExitTracking() {
+        if let hoverExitGlobalMonitor {
+            NSEvent.removeMonitor(hoverExitGlobalMonitor)
+            self.hoverExitGlobalMonitor = nil
+        }
+        if let hoverExitLocalMonitor {
+            NSEvent.removeMonitor(hoverExitLocalMonitor)
+            self.hoverExitLocalMonitor = nil
+        }
+    }
+
+    private func restoreAfterPointerLeaves() {
+        guard !frame.contains(NSEvent.mouseLocation) else { return }
+
+        if ViewModel.shared.karaokeModeHovering {
+            ViewModel.shared.karaokeModeHovering = false
+        }
+        stopHoverExitTracking()
+        guard !isPresented else { return }
+
+        visibilityTransitionID += 1
+        ignoresMouseEvents = false
+        orderOut(nil)
     }
     
      
     override func close() {
         savePosition()
+        visibilityTransitionID += 1
+        let transitionID = visibilityTransitionID
+        stopHoverExitTracking()
         NSAnimationContext.runAnimationGroup { animation in
-            animation.completionHandler = {
-                super.close()
+            animation.completionHandler = { [weak self] in
+                guard let self, self.visibilityTransitionID == transitionID else { return }
+                self.closePanel()
             }
             self.animator().alphaValue = 0.0
         }
+    }
+
+    private func closePanel() {
+        super.close()
     }
     
     override var canBecomeMain: Bool {

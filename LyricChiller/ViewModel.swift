@@ -352,7 +352,9 @@ import MediaRemoteAdapter
 
     var isKaraokeWindowPresented: Bool {
         get {
-            (displayKaraoke || karaokeWindowManuallyPresented) && !karaokeModeHovering
+            userDefaultStorage.karaoke
+                && (displayKaraoke || karaokeWindowManuallyPresented)
+                && !karaokeModeHovering
         }
         set {
             karaokeWindowManuallyPresented = newValue && !displayKaraoke
