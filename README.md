@@ -1,88 +1,83 @@
-# LyricChiller
+<!-- v1.0.0 -->
 
-<img src="logo.png" alt="Logo" width="15%">
+<h1 align="center">
+  <img src="./logo.png" width="20%" alt="LyricChiller app icon" />
+  <br />
+  LyricChiller
+</h1>
 
-LyricChiller is a community-maintained continuation of LyricFever, bringing live lyrics to Spotify and Apple Music on macOS.
+<h3 align="center"><i>Synced lyrics for the music you love</i></h3>
 
-## Installation
-
-### Manual
-Download the latest build from [LyricChiller GitHub Releases](https://github.com/gitmichaelqiu/LyricChiller/releases).
+<p align="center">
+  A community-maintained continuation of <a href="https://github.com/aviwad/LyricFever">LyricFever</a> for macOS.
+</p>
 
 ## Screenshots
-[lyricfeverad.webm](https://github.com/user-attachments/assets/8881ae23-69d3-4b81-875b-31f12c577fa0)
 
-<img alt="Screenshot of LyricChiller's menu bar and floating lyric windows" src="https://github.com/user-attachments/assets/a890b685-b4b4-45cc-918c-1184aa10d1bd" width="50%"/>
+<table align="center" border="0" cellpadding="8" cellspacing="0">
+  <tr>
+    <td align="center">
+      <img src="https://github.com/user-attachments/assets/a890b685-b4b4-45cc-918c-1184aa10d1bd" width="420" alt="LyricChiller menu bar and floating lyric windows" />
+    </td>
+    <td align="center">
+      <img src="https://github.com/user-attachments/assets/e3c2c5f1-3d2b-4f7c-9893-d4613340943e" width="420" alt="LyricChiller screenshot" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="https://github.com/user-attachments/assets/d1ceea06-f56e-44b3-a2db-b66ac6a95d65" width="420" alt="LyricChiller screenshot" />
+    </td>
+    <td align="center">
+      <img src="https://github.com/user-attachments/assets/2aae8faf-74a3-41bb-a8f7-2e9774489f17" width="420" alt="LyricChiller screenshot" />
+    </td>
+  </tr>
+</table>
 
-<img src="superShy.gif" alt="First Screenshot" width="50%">
-<img src="https://github.com/user-attachments/assets/e3c2c5f1-3d2b-4f7c-9893-d4613340943e" alt="Screenshot 1" width="50%">
-<img alt="Screenshot 2025-09-07 at 4 50 35 PM" src="https://github.com/user-attachments/assets/d1ceea06-f56e-44b3-a2db-b66ac6a95d65" width="50%"/>
-<img alt="image" src="https://github.com/user-attachments/assets/2aae8faf-74a3-41bb-a8f7-2e9774489f17" width="50%"/>
+## 📦 Installation
+
+### Direct Download
+
+LyricChiller requires **macOS 15 Sequoia or later**.
+
+1. Download the latest disk image from [GitHub Releases](https://github.com/gitmichaelqiu/LyricChiller/releases).
+2. Open the disk image and drag LyricChiller to the Applications folder.
+3. Open LyricChiller and follow the setup steps to choose a music player and lyric source.
+
+If macOS blocks the first launch, open **System Settings → Privacy & Security** and follow the prompt to allow the app you downloaded from the official releases page.
 
 ## Features
-- Automatic Lyric Playback on Menubar
-- Fullscreen Mode (Modeled after Apple Music’s fullscreen view)
-- Karaoke Mode (Lyric popup that stays on screen)
-- Karaoke Mode customization (font color, etc)
-- Lyric Translation (using Apple’s on device APIs)
-- Offline caching! Lyrics are automatically stored offline efficiently using CoreData
-- Play some music on the Spotify / Apple Music app and watch the lyrics play on the menu bar automatically.
-- Lyrics fetched from Spotify, LRCLIB, and NetEase. Spotify login is optional.
-- Simplified Chinese language support in app UI, thanks to @InTheManXG
 
-## YouTube Promo Vid:
+- Show synced lyrics and song details in the menu bar, a floating Karaoke window, or fullscreen.
+- Fetch lyrics from LRCLIB, Spotify, or NetEase. Spotify lyrics login is optional; LRCLIB and NetEase do not require an account.
+- Translate lyrics and show romanization when available.
+- Customize the Karaoke window’s font and background.
+- Cache lyrics locally so they remain available offline.
+- Assign keyboard shortcuts to common actions.
 
-[![LyricFever Promo Vid]](https://youtu.be/Qgqz43hepQQ)
+## Player Support
 
-### Requirements
+Select Spotify, Apple Music, or **Any Player** in Settings. Any Player reads the Now Playing information that music apps expose to macOS; available track details and controls depend on the player.
 
-- macOS Sequoia or higher
-- Spotify Desktop Client (if using Spotify)
+## ⚠️ Issues and Suggestions
 
-## Technical Details
+Report bugs and suggest improvements in [GitHub Issues](https://github.com/gitmichaelqiu/LyricChiller/issues). When reporting an Any Player issue, include the music app and whether macOS shows its current track in Now Playing.
 
-- UI is built using SwiftUI.
-- The lyrics are updated and fetched using Swift Concurrency and Swift Tasks
-- The lyrics are stored into disk using CoreData. 
-- I interface with Spotify & Apple Music using their AppleScript methods as well as by subscribing to their playback state change notifications.
-- I interface with Spotify and Apple Music's AppleScript methods by using Apple's provided ScriptingBridge interface.
-- I additionally use private APIs to get the currently playing Apple Music song's iTunes ID, and use MusicKit to map that to an ISRC code
-- I map Apple Music songs to equivalent Spotify ID using ISRC to display Lyrics fetched from Spotify for either platform
-- Lyrics are fetched from the selected provider, with available sources used as fallbacks
-- I fetch the song “background color” with each lyric, and the color is used for the karaoke mode window background 
-- Songs translated using Apple's Translation API. 
-- The fullscreen view uses a custom mesh gradient and extracts colors from the album art using ColorKit
-- Community continuation of LyricFever
-- Technical write-up coming soon
+## 🤝 Contributing
 
-## Translation Help
-[Crowdin Translation website](https://crowdin.com/project/lyric-fever/invite?h=29165351cb7d916e369d00386e37ef602390778)
+Contributions are welcome. Please read the [contribution guide](CONTRIBUTING.md) before opening a pull request.
 
-Please open a GitHub issue request to translate to more languages. Thank you very much.
+## 🙏 Acknowledgements
 
-## Other Contributors
-- [InTheManXG](https://github.com/InTheManXG) for Simplified Chinese translations
-- ARui-tw for traditional chinese translations
-- [lcandy2](https://github.com/lcandy2) For their [pull request](https://github.com/aviwad/LyricFever/pull/68)
+LyricChiller continues the work of [LyricFever](https://github.com/aviwad/LyricFever) by Avi Wadhwa. Thank you to contributors who have helped with translations and improvements, including [InTheManXG](https://github.com/InTheManXG), ARui-tw, and [lcandy2](https://github.com/lcandy2).
 
-## Acknowledgements / Special Thanks
-- [Sparkle:](https://github.com/sparkle-project/Sparkle) For app updates
-- [Amplitude:](https://amplitude.com) For app analytics
-- [Spotify:](https://spotify.com) The music platform this project depends on! (for playback, for lyrics)
-- [Apple Music:](https://music.apple.com/us/browse) Another platform that this project depends on
-- [ColorKit-macOS:](https://github.com/aviwad/ColorKit-macOS) My port of [ColorKit](https://github.com/Boris-Em/ColorKit) for macOS
-- Cindori for their blog post on writing an NSPanel view for SwiftUI
-- autozimu for https://github.com/autozimu/StringMetric.swift, used to determine how similar NetEase search results are from search query
-- [tranxuanthang](https://github.com/tranxuanthang) for [LRCLIB](https://lrclib.net), an open source Lyric library. Used when Spotify fails.
-- NetEase for their Lyrics, used when LRCLIB and Spotify fail.
-- fatbobman for ObservableDefaults
-- https://neteasecloudmusicapi-ten-wine.vercel.app for their NetEase API
-- LyricsX/ddddxxx for their ChineseConversion class (SwiftlyOpenCC)
-- sindresorhus for KeyboardShortcuts
-- [f728743](https://github.com/f728743) for the mesh gradient view.
-- [jayasme](https://github.com/jayasme/) for the [LRC Lyric Parser](https://github.com/jayasme/SpotlightLyrics) I used as a base
-- MusicBrainz & the CoverArtArchive projects for their MBID and Cover Art APIs (used for non-spotify / local files)
-- LyricsX/MxIris for their Spotify TOTP fix and NetEase lyric provider
-- [Mecab-Swift](https://github.com/shinjukunian/Mecab-Swift) by [shinjukunian](https://github.com/shinjukunian) for the excellent Japanese Romanization 
-- Christian Selig for his efficient image color averaging technique
-- Various StackOverflow snippets
+Thanks to the maintainers of [Sparkle](https://github.com/sparkle-project/Sparkle), [Amplitude](https://amplitude.com), [ColorKit-macOS](https://github.com/aviwad/ColorKit-macOS) and its upstream [ColorKit](https://github.com/Boris-Em/ColorKit), [StringMetric.swift](https://github.com/autozimu/StringMetric.swift), [KeyboardShortcuts](https://github.com/sindresorhus/KeyboardShortcuts), and [MeCab-Swift](https://github.com/shinjukunian/Mecab-Swift). The app also uses ObservableDefaults by fatbobman and the ChineseConversion class (SwiftlyOpenCC) by LyricsX/ddddxxx.
+
+Thanks to [tranxuanthang](https://github.com/tranxuanthang) for [LRCLIB](https://lrclib.net), NetEase and the [NetEase API](https://neteasecloudmusicapi-ten-wine.vercel.app), [LyricsX/MxIris](https://github.com/LyricsX/MxIris) for the Spotify TOTP fix and NetEase lyric provider, [jayasme](https://github.com/jayasme/) for the [LRC Lyric Parser](https://github.com/jayasme/SpotlightLyrics), and the MusicBrainz and Cover Art Archive projects. Thanks also to Cindori for the SwiftUI `NSPanel` write-up, [f728743](https://github.com/f728743) for the mesh gradient view, Christian Selig for the image color averaging technique, and the Stack Overflow contributors whose snippets helped this project.
+
+## ⭐ Support This Project
+
+If LyricChiller is useful to you, you can support its continued development by [starring the repository](https://github.com/gitmichaelqiu/LyricChiller).
+
+## License
+
+LyricChiller is available under the [MIT License](LICENSE).
