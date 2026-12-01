@@ -70,8 +70,6 @@ class FloatingPanel<Content: View>: NSPanel {
     @Binding var isPresented: Bool
     private var isSnappedToCenter: Bool = false
     private let snapThreshold: CGFloat = 25.0
-    private var dragStartMouseLocation: NSPoint?
-    private var dragStartWindowOrigin: NSPoint?
 
     init(view: () -> Content,
              contentRect: NSRect,
@@ -144,46 +142,48 @@ class FloatingPanel<Content: View>: NSPanel {
     }
 
     override func sendEvent(_ event: NSEvent) {
-        switch event.type {
-        case .leftMouseDown:
-            dragStartMouseLocation = NSEvent.mouseLocation
-            dragStartWindowOrigin = self.frame.origin
+        // Own the whole drag instead of hoping every .leftMouseDragged reaches
+        // sendEvent. On recent macOS the SwiftUI hosting view can consume the
+        // mouse-down/drag sequence itself, so the old per-event approach (and
+        // isMovableByWindowBackground before it) never saw the drag.
+        guard event.type == .leftMouseDown, event.clickCount == 1 else {
             super.sendEvent(event)
-        case .leftMouseDragged:
-            guard let startMouse = dragStartMouseLocation,
-                  let startOrigin = dragStartWindowOrigin else {
-                super.sendEvent(event)
+            return
+        }
+        let startMouse = NSEvent.mouseLocation
+        let startOrigin = frame.origin
+        isSnappedToCenter = false
+
+        trackEvents(matching: [.leftMouseDragged, .leftMouseUp],
+                    timeout: NSEvent.foreverDuration,
+                    mode: .eventTracking) { [weak self] trackedEvent, stop in
+            guard let self, let trackedEvent, trackedEvent.type == .leftMouseDragged else {
+                stop.pointee = true
                 return
             }
             let currentMouse = NSEvent.mouseLocation
-            let deltaX = currentMouse.x - startMouse.x
-            let deltaY = currentMouse.y - startMouse.y
-            var newOrigin = NSPoint(x: startOrigin.x + deltaX, y: startOrigin.y + deltaY)
-
-            if let screenFrame = (self.screen ?? NSScreen.main)?.frame {
-                let windowCenterX = newOrigin.x + self.frame.width / 2
-                let distanceFromCenter = abs(windowCenterX - screenFrame.midX)
-                if distanceFromCenter <= snapThreshold {
-                    let snappedOriginX = screenFrame.minX + (screenFrame.width - self.frame.width) / 2
-                    if !isSnappedToCenter {
-                        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-                        isSnappedToCenter = true
-                    }
-                    newOrigin.x = snappedOriginX
-                } else {
-                    isSnappedToCenter = false
-                }
-            }
-
+            var newOrigin = NSPoint(x: startOrigin.x + (currentMouse.x - startMouse.x),
+                                    y: startOrigin.y + (currentMouse.y - startMouse.y))
+            newOrigin.x = self.snappedOriginX(for: newOrigin.x)
             self.setFrameOrigin(newOrigin)
-            // Don't call super — AppKit would otherwise also try to move the window
-        case .leftMouseUp:
-            dragStartMouseLocation = nil
-            dragStartWindowOrigin = nil
-            isSnappedToCenter = false
-            super.sendEvent(event)
-        default:
-            super.sendEvent(event)
         }
+        isSnappedToCenter = false
+        // The mouse-down is intentionally not forwarded: the karaoke view has no
+        // click targets, and forwarding it after the loop ate the mouse-up would
+        // leave SwiftUI thinking the button is still held.
+    }
+
+    private func snappedOriginX(for proposedX: CGFloat) -> CGFloat {
+        guard let screenFrame = (screen ?? NSScreen.main)?.frame else { return proposedX }
+        let windowCenterX = proposedX + frame.width / 2
+        guard abs(windowCenterX - screenFrame.midX) <= snapThreshold else {
+            isSnappedToCenter = false
+            return proposedX
+        }
+        if !isSnappedToCenter {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            isSnappedToCenter = true
+        }
+        return screenFrame.minX + (screenFrame.width - frame.width) / 2
     }
 }
