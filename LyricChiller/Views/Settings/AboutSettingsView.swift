@@ -52,11 +52,11 @@ struct LyricChillerAboutSettingsView: View {
                         url: URL(string: "https://github.com/aviwad/LyricFever")!
                     )
                     LyricChillerAboutLinkRow(
-                        title: "My website",
+                        title: "Author's website",
                         url: URL(string: "https://mqiu.dev")!
                     )
                     LyricChillerAboutLinkRow(
-                        title: "My GitHub",
+                        title: "Author's GitHub",
                         url: URL(string: "https://github.com/gitmichaelqiu")!
                     )
                 }
