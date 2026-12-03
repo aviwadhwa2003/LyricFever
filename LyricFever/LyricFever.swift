@@ -51,10 +51,16 @@ struct LyricFever: App {
                 if let artworkImage = await viewmodel.currentPlayerInstance.artworkImage {
                     print("Artwork Fetch Service: Fetched from player")
                     viewmodel.artworkImage = artworkImage
+                    if viewmodel.currentBackground == nil {
+                        viewmodel.setBackgroundColor()
+                    }
                 } else if let artistName = viewmodel.currentlyPlayingArtist, let currentAlbumName = viewmodel.currentAlbumName {
                     if let mbid = await MusicBrainzArtworkService.findMbid(albumName: currentAlbumName, artistName: artistName) {
                         print("Artwork Fetch Service: MusicBrainz Success")
                         viewmodel.artworkImage = await MusicBrainzArtworkService.artworkImage(for: mbid)
+                        if viewmodel.currentBackground == nil {
+                            viewmodel.setBackgroundColor()
+                        }
                     }
                 } else {
                     print("Artwork Fetch Service: couldn't grab mbid image nor player image")
