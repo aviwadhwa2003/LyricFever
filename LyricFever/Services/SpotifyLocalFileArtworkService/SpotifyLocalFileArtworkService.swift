@@ -63,6 +63,28 @@ enum SpotifyLocalFileArtworkService {
         return TextSimilarity.editSimilarity(trackName, stem)
     }
 
+    /// The bank is written in 8192-byte blocks, and every block after the first starts with a
+    /// two-byte marker (observed as `fe 1f`). A path that straddles a block boundary has the
+    /// marker in the middle of it ("/Users/avi" + marker + "wad/Music/..."), so those two bytes
+    /// are dropped before scanning for paths.
+    private static let blockSize = 8192
+    private static let blockMarkerLength = 2
+
+    private static func removingBlockMarkers(from data: Data) -> Data {
+        var cleaned = Data()
+        cleaned.reserveCapacity(data.count)
+        var start = data.startIndex
+        var blockIndex = 0
+        while start < data.endIndex {
+            let end = min(start + blockSize, data.endIndex)
+            let contentStart = blockIndex == 0 ? start : min(start + blockMarkerLength, end)
+            cleaned.append(data[contentStart..<end])
+            start = end
+            blockIndex += 1
+        }
+        return cleaned
+    }
+
     private static func candidatePaths() -> [String] {
         localFilesBankURLs().flatMap { bankURL -> [String] in
             let data: Data
@@ -72,7 +94,7 @@ enum SpotifyLocalFileArtworkService {
                 print("SpotifyLocalFileArtworkService: couldn't read \(bankURL.path): \(error)")
                 return []
             }
-            let text = String(decoding: data, as: UTF8.self)
+            let text = String(decoding: Self.removingBlockMarkers(from: data), as: UTF8.self)
             let fullRange = NSRange(text.startIndex..., in: text)
             return pathRegex.matches(in: text, range: fullRange).compactMap { match in
                 guard let range = Range(match.range, in: text) else { return nil }
