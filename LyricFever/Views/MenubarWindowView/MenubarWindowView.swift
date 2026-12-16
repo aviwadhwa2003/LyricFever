@@ -17,6 +17,7 @@ struct MenubarWindowView: View {
     @Environment(\.colorScheme) var colorScheme
     @State var currentHoveredItem = MenubarButtonHighlight.none
     @State var supportedLanguages: [Locale.Language] = []
+    @State var showingNetworkErrorDetails = false
     
     @ViewBuilder
     var profilePicViewHeaderView: some View {
@@ -76,6 +77,44 @@ struct MenubarWindowView: View {
             }
         }
     }
+
+    // Toggles the network error details panel (see networkErrorDetailsPanel) open/closed.
+    // Styled the same way as the play/pause button (accessoryBar style, dark color scheme) so
+    // it reads as a subdued, transparent menu-bar-style control rather than a loud warning.
+    @ViewBuilder
+    var networkErrorToggleButton: some View {
+        if !viewmodel.networkFetchErrors.isEmpty || showingNetworkErrorDetails {
+            Button {
+                withAnimation(.snappy(duration: 0.25)) {
+                    showingNetworkErrorDetails.toggle()
+                }
+            } label: {
+                Image(systemName: showingNetworkErrorDetails ? "chevron.left" : "exclamationmark.triangle.fill")
+                    .frame(width: 20)
+            }
+            .environment(\.colorScheme, .dark)
+            .buttonStyle(.accessoryBar)
+            .help(showingNetworkErrorDetails ? "Hide lyric fetch errors" : "Lyric fetch error — click for details")
+        }
+    }
+
+    @ViewBuilder
+    var networkErrorDetailsPanel: some View {
+        // Sized by the caller (matched to systemControlView's footprint, not a guessed height
+        // here) — this just needs to scroll within whatever space it's given.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(viewmodel.networkFetchErrors.enumerated()), id: \.offset) { _, error in
+                    Text(error)
+                        .font(.caption)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+        .environment(\.colorScheme, .dark)
+    }
     
     @ViewBuilder
     var songControls: some View {
@@ -87,7 +126,7 @@ struct MenubarWindowView: View {
                 currentHoveredItem = isHovering ? .rewind : .none
             }
             SongControlButton(systemImage: viewmodel.isPlaying ? "pause.fill" : "play.fill", wiggle: false) {
-                viewmodel.currentPlayerInstance.togglePlayback()
+                viewmodel.togglePlayback()
             }
 //            .controlSize(.large)
             .onHover { isHovering in
@@ -121,6 +160,8 @@ struct MenubarWindowView: View {
             VStack {
                 HStack {
                     songDetails
+                    Spacer()
+                    networkErrorToggleButton
 //                    LikeButton()
 //                        .task(id: viewmodel.currentlyPlaying) {
 //                            guard let currentlyPlaying = viewmodel.currentlyPlaying else {
@@ -139,21 +180,27 @@ struct MenubarWindowView: View {
 //                        }
                 }
                 songControls
-                
-                ProgressView(value: displayLyrics == .enabled ? viewmodel.currentTime.currentTime : 0, total: Double(viewmodel.duration))
-                    .progressViewStyle(ColoredThinProgressViewStyle(color: .secondary, thickness: 4))
-                    .frame(height: 4)
+
+                // Ticks once a second on its own — no app-level Timer needed — so the bar and
+                // label advance smoothly between the lyric updater's own (infrequent) checks,
+                // which still own the actual synced value: this just extrapolates from it.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let liveTime = viewmodel.currentTimeValue(for: context.date)
+                    ProgressView(value: displayLyrics == .enabled ? liveTime : 0, total: Double(viewmodel.duration))
+                        .progressViewStyle(ColoredThinProgressViewStyle(color: .secondary, thickness: 4))
+                        .frame(height: 4)
+                        .padding(.horizontal, 4)
+                        .environment(\.colorScheme, .dark)
+
+                    HStack {
+                        Text(displayLyrics == .enabled ? viewmodel.formattedCurrentTime(for: context.date) : "--:--")
+                            .font(.caption2)
+                        Spacer()
+                        Text(viewmodel.formattedDuration)
+                            .font(.caption2)
+                    }
                     .padding(.horizontal, 4)
-                    .environment(\.colorScheme, .dark)
-                
-                HStack {
-                    Text(displayLyrics == .enabled ? viewmodel.formattedCurrentTime : "--:--")
-                        .font(.caption2)
-                    Spacer()
-                    Text(viewmodel.formattedDuration)
-                        .font(.caption2)
                 }
-                .padding(.horizontal, 4)
             }
         }
         // even out vertical padding with divider as compared to Menubar button
@@ -227,85 +274,7 @@ struct MenubarWindowView: View {
 
     @ViewBuilder
     var translationAndRomanizationView: some View {
-        @Bindable var viewmodel = viewmodel
-        Section("Translation Options") {
-            if viewmodel.userDefaultStorage.translate {
-                Text(!viewmodel.translatedLyric.isEmpty ? "Translated Lyrics 😃" : "No Translation ☹️")
-                if viewmodel.translatedLyric.isEmpty {
-                    Button("Translation Help") {
-                        openURL(URL(string: "https://aviwadhwa.com/TranslationHelp")!)
-                    }
-                }
-            }
-            
-            Toggle("Translate To \(viewmodel.userLocaleLanguageString)", isOn: $viewmodel.userDefaultStorage.translate)
-            .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
-            Divider()
-        }
-        let translationSourceLanguagePickerBinding = Binding<String?> (
-           get: {
-               return viewmodel.translationSourceLanguage?.maximalIdentifier
-           },
-           set: {
-               if let localeIdentifier = $0 {
-                   viewmodel.translationSourceLanguage = Locale.Language(identifier: localeIdentifier)
-               } else {
-                   viewmodel.translationSourceLanguage = nil
-               }
-               guard let trackID = viewmodel.currentlyPlaying else {
-                   print("Translationg: ignoring source language change: nil currentlyPlaying")
-                   return
-               }
-               guard let translationSourceLanguage = viewmodel.translationSourceLanguage else {
-                   print("Translation: source language change: nil source language, deleting existing pair")
-                   viewmodel.deleteSongLocalePairing(trackID: trackID)
-                   return
-               }
-               let localeIdentifier = translationSourceLanguage.maximalIdentifier
-//               guard let localeIdentifier = translationSourceLanguage.maximalIdentifier else {
-//                   print("Translation: ignoring source language change: nil locale identifier")
-//                   return
-//               }
-               print("Translation: Source language changed. Saving new pair (\(trackID),\(localeIdentifier))  to coredata")
-               let newSongToLocaleMapping = SongToLocale(context: viewmodel.coreDataContainer.viewContext)
-               newSongToLocaleMapping.id = trackID
-               newSongToLocaleMapping.locale = localeIdentifier
-               do {
-                   try viewmodel.coreDataContainer.viewContext.save()
-                   print("Translation: Successfully saved locale \(String(describing: newSongToLocaleMapping.locale)) for trackID \(trackID)")
-               } catch {
-                   print("Translation: Couldn't save locale mapping to CoreData: \(error)")
-               }
-           }
-       )
-        Section("Translation Settings for This Song") {
-            Picker("Source Language", selection: translationSourceLanguagePickerBinding) {
-                Text("Auto").tag(nil as String?)
-                ForEach(supportedLanguages, id: \.maximalIdentifier) { language in
-                    Text(Locale.current.localizedString(forIdentifier: language.minimalIdentifier) ?? language.maximalIdentifier).tag(language.maximalIdentifier)
-                }
-            }
-        }
-//        .onChange(of: viewmodel.translationSourceLanguage) {
-//        }
-        Section("Translation Settings for All Songs") {
-            Picker("Target Language", selection: $viewmodel.userDefaultStorage.translationTargetLanguage) {
-                Text("System (\(viewmodel.systemLocaleString))").tag(nil as Locale.Language?)
-                ForEach(supportedLanguages, id: \.maximalIdentifier) { language in
-                    Text(Locale.current.localizedString(forIdentifier: language.minimalIdentifier) ?? language.maximalIdentifier).tag(language)
-                }
-            }
-        }
-        Section("Transliteration Options") {
-            Toggle("Romanize", isOn: $viewmodel.userDefaultStorage.romanize)
-//            Toggle("Romanize Song Details", isOn: $viewmodel.userDefaultStorage.romanizeMetadata)
-//                .disabled(!viewmodel.userDefaultStorage.romanize)
-            Picker("Chinese Conversion", selection: $viewmodel.userDefaultStorage.chinesePreference) {
-                ForEach(ChineseConversion.allCases) { conversionCase in
-                    Text(conversionCase.description).tag(conversionCase.rawValue)
-                }
-            }
-        }
+        TranslationOptionsContent(supportedLanguages: supportedLanguages)
     }
     
     @ViewBuilder
@@ -436,8 +405,9 @@ struct MenubarWindowView: View {
             Menu {
                 translationAndRomanizationView
             } label: {
-               
+
             }
+            .tint(viewmodel.currentBackground ?? .accentColor)
             .disabled(translationState == .disabled)
             .buttonStyle(SmallMenubarButtonStyle(imageText: "translate", buttonState: translationState))
             .onHover { isHovering in
@@ -549,6 +519,7 @@ struct MenubarWindowView: View {
 
                         Text("...")
                 }
+                .tint(viewmodel.currentBackground ?? .accentColor)
                 .environment(\.colorScheme, .dark)
                 .menuIndicator(.hidden)
                 .onHover { isHovering in
@@ -566,6 +537,7 @@ struct MenubarWindowView: View {
 
                         Text("...")
                 }
+                .tint(viewmodel.currentBackground ?? .accentColor)
                 .frame(width: 30)
                 .environment(\.colorScheme, .dark)
                 .menuIndicator(.hidden)
@@ -594,7 +566,6 @@ struct MenubarWindowView: View {
             Button("Quit") {
                 NSApplication.shared.terminate(nil)
             }
-            .environment(\.colorScheme, .dark)
             .onHover { isHovering in
                 if isHovering {
                     currentHoveredItem = .quit
@@ -717,16 +688,39 @@ struct MenubarWindowView: View {
                     .environment(\.colorScheme, .dark)
             }
             Divider()
-            systemControlView
+            // systemControlView is always laid out (invisible when the error panel is shown)
+            // purely so the ZStack below takes on its exact size — the panel then stretches to
+            // fill that same footprint instead of using an independently-guessed height.
+            ZStack {
+                systemControlView
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                if showingNetworkErrorDetails {
+                    networkErrorDetailsPanel
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.opacity)
+                } else {
+                    systemControlView
+                }
+            }
         }
         .foregroundStyle(.white)
         .padding(14)
         .background(
             viewmodel.currentBackground
-                .brightness(colorScheme == .dark ? -0.4 : -0.8)
-                .opacity(0.6)
+                .brightness(colorScheme == .dark ? -0.4 : -0.5)
+                .opacity(0.8)
                 .animation(.smooth, value: viewmodel.currentBackground)
         )
+        .animation(.snappy(duration: 0.25), value: showingNetworkErrorDetails)
+        .onChange(of: viewmodel.networkFetchErrors) {
+            if viewmodel.networkFetchErrors.isEmpty {
+                showingNetworkErrorDetails = false
+            }
+        }
+        .onChange(of: viewmodel.currentlyPlaying) {
+            showingNetworkErrorDetails = false
+        }
         .onAppear {
             if !viewmodel.isStopped {
                 viewmodel.currentVolume = viewmodel.currentPlayerInstance.volume

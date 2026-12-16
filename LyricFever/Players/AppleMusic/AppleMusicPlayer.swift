@@ -84,14 +84,23 @@ class AppleMusicPlayer: Player {
     func setVolume(to newVolume: Double) {
         appleMusicScript?.setSoundVolume?(Int(newVolume))
     }
+    // See SpotifyPlayer's equivalent methods — ScriptingBridge calls are a blocking Apple Event
+    // round trip, dispatched off the main thread so they can't stall the button's own tap
+    // handling/animation while waiting on Music.app.
     func togglePlayback() {
-        appleMusicScript?.playpause?()
+        DispatchQueue.global(qos: .userInitiated).async { [appleMusicScript] in
+            appleMusicScript?.playpause?()
+        }
     }
     func rewind() {
-        appleMusicScript?.previousTrack?()
+        DispatchQueue.global(qos: .userInitiated).async { [appleMusicScript] in
+            appleMusicScript?.previousTrack?()
+        }
     }
     func forward() {
-        appleMusicScript?.nextTrack?()
+        DispatchQueue.global(qos: .userInitiated).async { [appleMusicScript] in
+            appleMusicScript?.nextTrack?()
+        }
     }
     
     var artworkImage: NSImage?

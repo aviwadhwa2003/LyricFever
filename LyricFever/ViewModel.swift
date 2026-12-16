@@ -76,12 +76,18 @@ import MediaRemoteAdapter
         musicController.startListening()
     }
     
+    // The lyric updater only reassigns `currentTime` when it actually checks (e.g. advancing
+    // to the next lyric line), not every second, so between checks this extrapolates forward
+    // from that last known (value, captured-at-date) pair using wall-clock time elapsed since.
+    // Only valid while actually playing: paused, there's no further progress to extrapolate, so
+    // this returns the frozen stored value as-is rather than drifting it forward.
+    func currentTimeValue(for date: Date) -> TimeInterval {
+        guard isPlaying else { return currentTime.currentTime }
+        return currentTime.adjustedCurrentTime(for: date)
+    }
+
     func formattedCurrentTime(for date: Date) -> String {
-        let baseTime = currentTime.currentTime
-        let delta = date.timeIntervalSince(currentTime.storedDate)
-//        print("Formatted Current Time: delta is \(delta)")
-        let totalSeconds = Int((baseTime + delta) / 1000)
-//        print("total seconds should be \(totalSeconds)")
+        let totalSeconds = Int(currentTimeValue(for: date) / 1000)
         let formatter = DateComponentsFormatter()
         formatter.allowedUnits = [.minute, .second]
         formatter.zeroFormattingBehavior = [.pad]
@@ -119,6 +125,17 @@ import MediaRemoteAdapter
         #endif
     }
     
+    // Both Spotify and Apple Music toggle playback via a ScriptingBridge AppleScript call,
+    // a blocking round trip to the other app. The real `isPlaying` only updates once that
+    // app posts its own "player state changed" notification back to us, which made the
+    // pause button visibly lag behind the click. Flip the flag optimistically here so the
+    // icon updates instantly; the real notification (appleMusicPlaybackDidChange /
+    // spotifyPlaybackDidChange) corrects it moments later if the toggle didn't go through.
+    func togglePlayback() {
+        isPlaying.toggle()
+        currentPlayerInstance.togglePlayback()
+    }
+
     #if os(macOS)
     var translationSessionConfig: TranslationSession.Configuration?
     #endif
@@ -186,7 +203,19 @@ import MediaRemoteAdapter
     var currentAlbumName: String?
     var currentlyPlayingLyrics: [LyricLine] = []
     var currentlyPlayingLyricsIndex: Int?
-    var isPlaying: Bool = false
+    var isPlaying: Bool = false {
+        didSet {
+            // currentTime is only re-anchored by the lyric updater (once per lyric line), so
+            // pausing/resuming needs to re-anchor it here: on pause, freeze at the extrapolated
+            // position instead of snapping back to the last line's anchor; on resume, restart the
+            // wall-clock from now so the paused duration isn't extrapolated as playback.
+            if oldValue && !isPlaying {
+                currentTime = CurrentTimeWithStoredDate(currentTime: currentTime.adjustedCurrentTime(for: Date()))
+            } else if !oldValue && isPlaying {
+                currentTime = CurrentTimeWithStoredDate(currentTime: currentTime.currentTime)
+            }
+        }
+    }
     var romanizedLyrics: [String] = []
     var chineseConversionLyrics: [String] = []
     var translatedLyric: [String] = []
@@ -240,6 +269,11 @@ import MediaRemoteAdapter
     // Delayed variable to hook onto for fullscreen (whether to display lyrics or not)
     // Prevents flickering that occurs when we directly bind to currentlyPlayingLyrics.isEmpty()
     var lyricsIsEmptyPostLoad: Bool = true
+
+    // Errors thrown by individual providers during the most recent automatic lyric fetch
+    // (not "no lyrics found", which isn't an error, just an empty, successful result).
+    // Surfaced in the menubar window so failures aren't only visible in the console.
+    var networkFetchErrors: [String] = []
     
     #if os(macOS)
     // UI element used to hide if karaokeModeHoveringSetting is true
@@ -374,6 +408,7 @@ import MediaRemoteAdapter
     
     @MainActor
     func fetchAllNetworkLyrics() async -> NetworkFetchReturn {
+        networkFetchErrors = []
         guard let currentlyPlaying, let currentlyPlayingName else {
             return NetworkFetchReturn(lyrics: [], colorData: nil)
         }
@@ -394,8 +429,17 @@ import MediaRemoteAdapter
                 } else {
                     print("FetchAllNetworkLyrics: no lyrics from \(networkLyricProvider.providerName)")
                 }
+            } catch SpotifyLyricError.isLocalFile {
+                // Local files (added from the user's own disk, not Spotify's catalog) can
+                // never have Spotify-hosted lyrics or color. That's expected, not an error, so
+                // it doesn't go in networkFetchErrors. But color still needs the same
+                // fallback the "valid response, no lyrics" branch above gets, since otherwise
+                // this throw would skip it entirely and local files would never get a color.
+                print("FetchAllNetworkLyrics: \(networkLyricProvider.providerName) track is a local file; running no-lyrics color/artwork fallback")
+                handleSpotifyNoLyricsFallback()
             } catch {
                 print("Caught exception on \(networkLyricProvider.providerName): \(error)")
+                networkFetchErrors.append("\(networkLyricProvider.providerName): \(error.localizedDescription)")
             }
         }
         return NetworkFetchReturn(lyrics: [], colorData: nil)
@@ -618,6 +662,14 @@ import MediaRemoteAdapter
      UserDefaults.standard.set(Double(karaokeFont.pointSize), forKey: "karaokeFontSize")
     }
     
+    // Playback-state notifications fire on pause/resume/seek/track change, which are exactly the
+    // moments the extrapolated currentTime can be wrong (the lyric updater only re-anchors it once
+    // per lyric line), so take a fresh reading from the player itself.
+    private func reanchorCurrentTimeFromPlayer() {
+        guard let livePosition = currentPlayerInstance.currentTime else { return }
+        currentTime = CurrentTimeWithStoredDate(currentTime: livePosition)
+    }
+
     func appleMusicPlaybackDidChange(_ notification: Notification) {
         guard currentPlayer == .appleMusic else {
             return
@@ -630,6 +682,7 @@ import MediaRemoteAdapter
             isPlaying = false
             // manually cancels the lyric-updater task bc media is paused
         }
+        reanchorCurrentTimeFromPlayer()
         let currentlyPlayingName = (notification.userInfo?["Name"] as? String)
         guard let currentlyPlayingName else {
             self.currentlyPlayingName = nil
@@ -672,6 +725,7 @@ import MediaRemoteAdapter
             isPlaying = false
             // manually cancels the lyric-updater task bc media is paused
         }
+        reanchorCurrentTimeFromPlayer()
         print(notification.userInfo?["Track ID"] as? String)
         let currentlyPlaying = (notification.userInfo?["Track ID"] as? String)?.spotifyProcessedUrl()
         let currentlyPlayingName = (notification.userInfo?["Name"] as? String)
@@ -734,7 +788,16 @@ import MediaRemoteAdapter
                     currentlyPlayingArtist = currentArtistName
                     self.duration = duration
                     self.currentAlbumName = currentAlbumName
-                    self.currentTime = CurrentTimeWithStoredDate(currentTime: 0)
+                    // This runs every time the menubar dropdown opens (onAppear), not just on a
+                    // genuinely new track, so hardcoding 0 here zeroed the progress bar's anchor
+                    // on every reopen. That only went unnoticed before because the lyric
+                    // updater's next tick quickly overwrote it; past the last lyric line (where
+                    // that updater has stopped) nothing corrects it again and it stuck at 0.
+                    // Reading Spotify's live position keeps it right for both a new track
+                    // (naturally ~0) and reopening mid-song.
+                    if let livePosition = spotifyPlayer.currentTime {
+                        self.currentTime = CurrentTimeWithStoredDate(currentTime: livePosition)
+                    }
                     print(currentTrack)
                 }
         }

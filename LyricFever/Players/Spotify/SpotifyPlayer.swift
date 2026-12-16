@@ -86,14 +86,24 @@ class SpotifyPlayer: @MainActor Player {
     func setVolume(to newVolume: Double) {
         spotifyScript?.setSoundVolume?(Int(newVolume))
     }
+    // ScriptingBridge dispatches each of these as a blocking Apple Event round trip to Spotify,
+    // which can take a few ms (sometimes more). Doing that on a background queue keeps the
+    // call off the main thread so it can't stall the button's own tap handling/animation while
+    // waiting on Spotify.
     func togglePlayback() {
-        spotifyScript?.playpause?()
+        DispatchQueue.global(qos: .userInitiated).async { [spotifyScript] in
+            spotifyScript?.playpause?()
+        }
     }
     func rewind() {
-        spotifyScript?.previousTrack?()
+        DispatchQueue.global(qos: .userInitiated).async { [spotifyScript] in
+            spotifyScript?.previousTrack?()
+        }
     }
     func forward() {
-        spotifyScript?.nextTrack?()
+        DispatchQueue.global(qos: .userInitiated).async { [spotifyScript] in
+            spotifyScript?.nextTrack?()
+        }
     }
     
     var artworkImage: NSImage? {
