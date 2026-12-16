@@ -80,13 +80,12 @@ Please open a GitHub issue request to translate to more languages. Thank you ver
 - [tranxuanthang](https://github.com/tranxuanthang) for [LRCLIB](https://lrclib.net), an open source Lyric library. Used when Spotify fails.
 - NetEase for their Lyrics, used when LRCLIB and Spotify fail.
 - fatbobman for ObservableDefaults
-- https://neteasecloudmusicapi-ten-wine.vercel.app for their NetEase API
 - LyricsX/ddddxxx for their ChineseConversion class (SwiftlyOpenCC)
 - sindresorhus for KeyboardShortcuts
 - [f728743](https://github.com/f728743) for the mesh gradient view.
 - [jayasme](https://github.com/jayasme/) for the [LRC Lyric Parser](https://github.com/jayasme/SpotlightLyrics) I used as a base
 - MusicBrainz & the CoverArtArchive projects for their MBID and Cover Art APIs (used for non-spotify / local files)
-- LyricsX/MxIris for their Spotify TOTP fix and NetEase lyric provider
+- LyricsX/MxIris for their Spotify TOTP fix and NetEase lyric provider. `NetEaseEapiClient.swift` is adapted from [LyricsKit](https://github.com/MxIris-LyricsX-Project/LyricsKit) and remains under the [MPL-2.0](https://mozilla.org/MPL/2.0/); the rest of the project is MIT.
 - [Mecab-Swift](https://github.com/shinjukunian/Mecab-Swift) by [shinjukunian](https://github.com/shinjukunian) for the excellent Japanese Romanization 
 - Christian Selig for his efficient image color averaging technique
 - Various StackOverflow snippets
