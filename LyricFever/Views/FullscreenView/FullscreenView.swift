@@ -224,8 +224,8 @@ struct FullscreenView: View {
             }
             #endif
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
         .background {
             Group {
                 Button("") { viewmodel.currentPlayerInstance.decreaseVolume() }
@@ -413,8 +413,9 @@ struct FullscreenView: View {
             // Vertically centred on the window's traffic lights.
             #if os(macOS)
             glassToolbar
-                .padding(.top, max(0, viewmodel.windowControlsCenterY - 22))
-                .padding(.trailing, 20)
+                // The capsule is 38pt tall (28pt buttons + 5pt padding top and bottom).
+                .padding(.top, max(0, viewmodel.windowControlsCenterY - 19))
+                .padding(.trailing, 12)
             #else
             glassToolbar
                 .padding(20)
