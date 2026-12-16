@@ -33,6 +33,10 @@ import MediaRemoteAdapter
     var isStopped = false
     
     var artworkImage: NSImage?
+    // The track `artworkImage` was fetched for when it came from a fallback (a local file's embedded
+    // cover or MusicBrainz) instead of the player. Colours are only derived from fallback artwork that
+    // matches the current track, so the previous track's artwork can't tint this one.
+    @ObservationIgnored var fallbackArtworkTrackID: String?
     var currentArtworkURL: URL?
 
     var duration: Int = 0
@@ -433,6 +437,26 @@ import MediaRemoteAdapter
 //        callColorDataServiceOnLyricColorOrArtwork(colorData: finalLyrics.colorData)
     }
     
+    private var fallbackArtworkForCurrentTrack: NSImage? {
+        guard let artworkImage, let fallbackArtworkTrackID, fallbackArtworkTrackID == currentlyPlaying else {
+            return nil
+        }
+        return artworkImage
+    }
+
+    /// For tracks whose lyrics came without a colour (non-Spotify providers, local files), derive one from
+    /// the fallback artwork. Called when that artwork arrives, which can be after the lyrics did.
+    func applyFallbackArtworkColorIfMissing() {
+        guard let currentlyPlaying,
+              ColorDataService.storedColor(for: currentlyPlaying) == nil,
+              let colorInt = fallbackArtworkForCurrentTrack?.findWhiteTextLegibleMostSaturatedDominantColor() else {
+            return
+        }
+        ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: colorInt)
+        currentBackground = intToRGB(colorInt)
+        print("ViewModel: colour \(colorInt) generated from fallback artwork for track \(currentlyPlaying)")
+    }
+
     func callColorDataServiceOnLyricColorOrArtwork(colorData: Int32?) {
         if currentPlayer == .appleMusic {
             if let currentlyPlaying, let backgroundColor = artworkImage?.findWhiteTextLegibleMostSaturatedDominantColor() {
@@ -443,6 +467,10 @@ import MediaRemoteAdapter
             if let currentlyPlaying, let backgroundColor = colorData {
                 ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
                 print("ViewModel Refresh Lyrics: New color \(backgroundColor) saved for track \(currentlyPlaying)")
+            } else if let currentlyPlaying, let backgroundColor = fallbackArtworkForCurrentTrack?.findWhiteTextLegibleMostSaturatedDominantColor() {
+                // The lyric provider had no colour (only Spotify supplies one): use the artwork's
+                ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
+                print("ViewModel Refresh Lyrics: New color \(backgroundColor) from fallback artwork saved for track \(currentlyPlaying)")
             }
         }
     }
@@ -924,7 +952,7 @@ import MediaRemoteAdapter
         // We know Spotify won’t give us a color for this track
         guard let currentlyPlaying else { return }
         
-        guard let colorInt = artworkImage?.findWhiteTextLegibleMostSaturatedDominantColor() else {
+        guard let colorInt = (fallbackArtworkForCurrentTrack ?? artworkImage)?.findWhiteTextLegibleMostSaturatedDominantColor() else {
             return
         }
         

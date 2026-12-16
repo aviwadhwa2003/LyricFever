@@ -35,10 +35,11 @@ struct LyricFever: App {
         _viewmodel = State(initialValue: ViewModel.shared)
     }
     
-    private func fetchArtwork() async -> NSImage? {
+    /// `isFallback` is true when the artwork didn't come from the player (a local file's cover or MusicBrainz).
+    private func fetchArtwork() async -> (image: NSImage?, isFallback: Bool) {
         if let artwork = await viewmodel.currentPlayerInstance.artworkImage {
             print("Artwork Fetch Service: Fetched from player")
-            return artwork
+            return (artwork, false)
         }
         // Spotify has no artwork URL for local files, so read the file's embedded cover art
         if let trackID = viewmodel.currentlyPlaying, trackID.count != 22,
@@ -46,16 +47,16 @@ struct LyricFever: App {
            let artistName = viewmodel.currentlyPlayingArtist,
            let artwork = await SpotifyLocalFileArtworkService.artworkImage(trackName: trackName, artistName: artistName) {
             print("Artwork Fetch Service: Fetched from local file's embedded artwork")
-            return artwork
+            return (artwork, true)
         }
         if let artistName = viewmodel.currentlyPlayingArtist,
            let albumName = viewmodel.currentAlbumName,
            let mbid = await MusicBrainzArtworkService.findMbid(albumName: albumName, artistName: artistName) {
             print("Artwork Fetch Service: MusicBrainz Success")
-            return await MusicBrainzArtworkService.artworkImage(for: mbid)
+            return (await MusicBrainzArtworkService.artworkImage(for: mbid), true)
         }
         print("Artwork Fetch Service: couldn't grab mbid image nor player image")
-        return nil
+        return (nil, false)
     }
     
     var body: some Scene {
@@ -77,13 +78,17 @@ struct LyricFever: App {
                     return
                 }
                 print("Artwork Fetch Service:Fetching new artwork image for currentlyPlaying change")
+                let trackID = viewmodel.currentlyPlaying
                 let artwork = await fetchArtwork()
                 // A newer track may have started while this was loading
                 guard !Task.isCancelled else {
                     return
                 }
                 // Assign even when nil, so the previous track's artwork never sticks around
-                viewmodel.artworkImage = artwork
+                viewmodel.artworkImage = artwork.image
+                viewmodel.fallbackArtworkTrackID = artwork.isFallback && artwork.image != nil ? trackID : nil
+                // The lyrics may already have loaded (without a colour) by the time this artwork arrived
+                viewmodel.applyFallbackArtworkColorIfMissing()
             }
             .task(id: viewmodel.userDefaultStorage.latestUpdateWindowShown) {
                 if viewmodel.userDefaultStorage.latestUpdateWindowShown < 33 {
