@@ -360,7 +360,11 @@ struct FullscreenView: View {
                 chineseConversionLyrics: viewmodel.chineseConversionLyrics,
                 translatedLyric:         viewmodel.translatedLyric,
                 blurFullscreen:          viewmodel.userDefaultStorage.blurFullscreen,
-                padding:                 padding
+                padding:                 padding,
+                // [word-sync] The player clock includes a 400ms lead while fullscreen is open so
+                // line-change animations land on time; word highlighting should follow the actual audio.
+                isPlaying:               viewmodel.isPlaying,
+                currentTimeMS:           { viewmodel.currentTimeValue(for: Date()) - (viewmodel.animatedDisplay ? 400 : 0) }
             )
             .mask(
                 // Plain [.clear, .black, .clear] only hits full opacity at the exact
