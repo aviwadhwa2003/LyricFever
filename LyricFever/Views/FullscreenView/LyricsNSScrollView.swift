@@ -19,7 +19,7 @@ import SwiftUI
 // taken at), so the lyrics grow and shrink with the window. Set via `setLyricScale`.
 private var lyricScale: CGFloat = 1
 private var primaryFont     = NSFont.boldSystemFont(ofSize: 51)
-private var translationFont = NSFont.systemFont(ofSize: 42, weight: .semibold)
+private var translationFont = NSFont.systemFont(ofSize: 33, weight: .semibold)
 private var annotationFont  = NSFont.boldSystemFont(ofSize: 51 * 0.58)
 private var cellPad:     CGFloat = 26
 private var labelGap:    CGFloat = 3
@@ -28,7 +28,7 @@ private var trailInset:  CGFloat = 50
 private func setLyricScale(_ scale: CGFloat) {
     lyricScale = scale
     primaryFont     = NSFont.boldSystemFont(ofSize: 51 * scale)
-    translationFont = NSFont.systemFont(ofSize: 42 * scale, weight: .semibold)
+    translationFont = NSFont.systemFont(ofSize: 33 * scale, weight: .semibold)
     annotationFont  = NSFont.boldSystemFont(ofSize: 51 * scale * 0.58)
     cellPad    = 26 * scale
     labelGap   = 3 * scale
@@ -119,7 +119,9 @@ class LyricCellView: NSView {
         }
         primaryLabel.font     = primaryFont
         translationLabel.font = translationFont
-        translationLabel.alphaValue = 0.85
+        // Clearly secondary to the lyric: ~65% of its size, at 70% white (the cell's own alpha
+        // still dims it further on inactive lines).
+        translationLabel.alphaValue = 0.7
         annotationLabel.font = annotationFont
         // No fixed alpha here: NSView alpha compounds with the cell's own alphaValue, so a
         // fixed dimming here made the annotation visibly duller than the main text even
