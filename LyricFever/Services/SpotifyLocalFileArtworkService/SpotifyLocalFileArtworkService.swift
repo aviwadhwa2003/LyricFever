@@ -47,6 +47,22 @@ enum SpotifyLocalFileArtworkService {
         }
     }
 
+    private static let minimumTitleSimilarity = 0.75
+
+    /// 1 when the file's name (minus extension and a leading track number like "04 ") contains the
+    /// track's title or is contained by it, otherwise the fuzzy similarity of the two.
+    private static func titleSimilarity(trackName: String, path: String) -> Double {
+        var stem = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        if let range = stem.range(of: #"^\d+[\s._-]+"#, options: .regularExpression) {
+            stem.removeSubrange(range)
+        }
+        guard !stem.isEmpty, !trackName.isEmpty else { return 0 }
+        if stem.localizedCaseInsensitiveContains(trackName) || trackName.localizedCaseInsensitiveContains(stem) {
+            return 1
+        }
+        return trackName.lowercased().distance(between: stem.lowercased())
+    }
+
     private static func candidatePaths() -> [String] {
         localFilesBankURLs().flatMap { bankURL -> [String] in
             let data: Data
@@ -69,7 +85,7 @@ enum SpotifyLocalFileArtworkService {
     /// title/artist against every local file path Spotify has indexed, then reads that file's
     /// embedded cover art. Returns nil if nothing clears a reasonable confidence bar, or if the
     /// matched file has no embedded artwork.
-    static func artworkImage(trackName: String, artistName: String) async -> NSImage? {
+    static func artworkImage(trackName: String, artistName: String, albumName: String?) async -> NSImage? {
         let candidates = candidatePaths()
         guard !candidates.isEmpty else {
             print("SpotifyLocalFileArtworkService: no local-files.bnk entries found")
@@ -78,23 +94,24 @@ enum SpotifyLocalFileArtworkService {
 
         var best: (path: String, score: Double)?
         for path in candidates {
-            let filename = (path as NSString).lastPathComponent
-            var score = 0.0
-            if filename.localizedCaseInsensitiveContains(trackName) {
-                score += 1
-            }
+            let titleScore = titleSimilarity(trackName: trackName, path: path)
+            // The title has to match on its own. Artist and album only break ties: the artist's
+            // name is in every one of their files' paths, so letting it count towards the bar
+            // matched a different song (on another album) by the same artist.
+            guard titleScore >= minimumTitleSimilarity else { continue }
+            var score = titleScore
             if path.localizedCaseInsensitiveContains(artistName) {
-                score += 1
+                score += 0.25
             }
-            score += trackName.distance(between: filename)
+            if let albumName, !albumName.isEmpty, path.localizedCaseInsensitiveContains(albumName) {
+                score += 0.5
+            }
             if best == nil || score > best!.score {
                 best = (path, score)
             }
         }
 
-        // Require at least a plausible textual match — a bare fuzzy-distance score with no
-        // substring hit at all isn't trustworthy enough to show as this song's artwork.
-        guard let best, best.score >= 1 else {
+        guard let best else {
             print("SpotifyLocalFileArtworkService: no confident match for \(trackName) / \(artistName)")
             return nil
         }

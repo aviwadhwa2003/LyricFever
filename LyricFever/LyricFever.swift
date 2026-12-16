@@ -45,7 +45,7 @@ struct LyricFever: App {
         if let trackID = viewmodel.currentlyPlaying, trackID.count != 22,
            let trackName = viewmodel.currentlyPlayingName,
            let artistName = viewmodel.currentlyPlayingArtist,
-           let artwork = await SpotifyLocalFileArtworkService.artworkImage(trackName: trackName, artistName: artistName) {
+           let artwork = await SpotifyLocalFileArtworkService.artworkImage(trackName: trackName, artistName: artistName, albumName: viewmodel.currentAlbumName) {
             print("Artwork Fetch Service: Fetched from local file's embedded artwork")
             return (artwork, true)
         }
