@@ -79,6 +79,7 @@ Please open a GitHub issue request to translate to more languages. Thank you ver
 - autozimu for https://github.com/autozimu/StringMetric.swift, used to determine how similar NetEase search results are from search query
 - [tranxuanthang](https://github.com/tranxuanthang) for [LRCLIB](https://lrclib.net), an open source Lyric library. Used when Spotify fails.
 - NetEase for their Lyrics, used when LRCLIB and Spotify fail.
+- [Yams:](https://github.com/jpsim/Yams) by JP Simard (MIT), used to read LRCLIB's word-timed Lyricsfile (YAML) lyrics
 - fatbobman for ObservableDefaults
 - LyricsX/ddddxxx for their ChineseConversion class (SwiftlyOpenCC)
 - sindresorhus for KeyboardShortcuts

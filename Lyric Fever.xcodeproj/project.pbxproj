@@ -34,6 +34,7 @@
 		8FFA9F342AA1B3CB00BAEC5C /* SDWebImageSwiftUI in Frameworks */ = {isa = PBXBuildFile; productRef = 8FFA9F332AA1B3CB00BAEC5C /* SDWebImageSwiftUI */; };
 		8FFA9F382AA1B63500BAEC5C /* crossfade.gif in Resources */ = {isa = PBXBuildFile; fileRef = 8FFA9F362AA1B63500BAEC5C /* crossfade.gif */; };
 		8FFED07B2D8A26E700EA1510 /* SwiftOTP in Frameworks */ = {isa = PBXBuildFile; productRef = 8FFED07A2D8A26E700EA1510 /* SwiftOTP */; };
+		5A8B54DEE6574B16BC164976 /* Yams in Frameworks */ = {isa = PBXBuildFile; productRef = 81EE66B4ED414D179CC09E53 /* Yams */; };
 		702E8D3630304F4FDD80888C /* CryptoSwift in Frameworks */ = {isa = PBXBuildFile; productRef = B2100FEB47F079FD3F9E574E /* CryptoSwift */; };
 /* End PBXBuildFile section */
 
@@ -97,6 +98,7 @@
 				8F1979952DA72D49008C113D /* IPADic in Frameworks */,
 				8F1979972DA72D49008C113D /* Mecab-Swift in Frameworks */,
 				8FFED07B2D8A26E700EA1510 /* SwiftOTP in Frameworks */,
+				5A8B54DEE6574B16BC164976 /* Yams in Frameworks */,
 				702E8D3630304F4FDD80888C /* CryptoSwift in Frameworks */,
 				8FA4E9782CE73DB900CEEF35 /* ColorKit in Frameworks */,
 				8F28FDC22AA25D2700439D8D /* Sparkle in Frameworks */,
@@ -194,6 +196,7 @@
 				8FA4E9772CE73DB900CEEF35 /* ColorKit */,
 				8F832CAC2D6BEC52008C1C2B /* FontPicker */,
 				8FFED07A2D8A26E700EA1510 /* SwiftOTP */,
+				81EE66B4ED414D179CC09E53 /* Yams */,
 				B2100FEB47F079FD3F9E574E /* CryptoSwift */,
 				8F8196862D93CCDC00F03741 /* StringMetric */,
 				8F1979942DA72D49008C113D /* IPADic */,
@@ -242,6 +245,7 @@
 				8FA4E9762CE73DB900CEEF35 /* XCRemoteSwiftPackageReference "ColorKit-macOS" */,
 				8F832CAB2D6BEC52008C1C2B /* XCRemoteSwiftPackageReference "FontPicker" */,
 				8FFED0792D8A26E700EA1510 /* XCRemoteSwiftPackageReference "SwiftOTP" */,
+				7C1D4E9A2B6F4A0D8E35C9B1 /* XCRemoteSwiftPackageReference "Yams" */,
 				08466393933AA6071AEBAAFC /* XCRemoteSwiftPackageReference "CryptoSwift" */,
 				8F8196852D93CCDC00F03741 /* XCRemoteSwiftPackageReference "StringMetric" */,
 				8F1979932DA72D49008C113D /* XCRemoteSwiftPackageReference "Mecab-Swift" */,
@@ -630,6 +634,14 @@
 				minimumVersion = 3.0.2;
 			};
 		};
+		7C1D4E9A2B6F4A0D8E35C9B1 /* XCRemoteSwiftPackageReference "Yams" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/jpsim/Yams";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.0.0;
+			};
+		};
 		08466393933AA6071AEBAAFC /* XCRemoteSwiftPackageReference "CryptoSwift" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/krzyzanowskim/CryptoSwift";
@@ -715,6 +727,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 8FFED0792D8A26E700EA1510 /* XCRemoteSwiftPackageReference "SwiftOTP" */;
 			productName = SwiftOTP;
+		};
+		81EE66B4ED414D179CC09E53 /* Yams */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7C1D4E9A2B6F4A0D8E35C9B1 /* XCRemoteSwiftPackageReference "Yams" */;
+			productName = Yams;
 		};
 		B2100FEB47F079FD3F9E574E /* CryptoSwift */ = {
 			isa = XCSwiftPackageProductDependency;
