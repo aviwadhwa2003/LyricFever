@@ -89,9 +89,15 @@ fragment half4 artworkFinalFragment(ArtworkVertexOut in [[stage_in]],
     // a floor, so the darkest parts never go black
     color = mix(color, half3(1.0h), 0.06h);
     color = saturate(color);
-    // keep white lyrics readable over bright art
-    half luma = dot(color, half3(0.2126h, 0.7152h, 0.0722h));
-    color *= mix(1.0h, 0.78h, saturate((luma - 0.4h) * 2.0h));
+    // Keep white lyrics readable whatever the art: compress the relative luminance (in linear light)
+    // so it can never rise above 0.165, which is 4.8:1 against white text. Colours below the knee are
+    // untouched, so dark art keeps its full punch; bright art is brought down smoothly with its hue.
+    float3 lin = pow(float3(color), 2.2);
+    float lum = dot(lin, float3(0.2126, 0.7152, 0.0722));
+    const float knee = 0.08, ceiling = 0.165;
+    float target = lum <= knee ? lum : knee + (ceiling - knee) * (1.0 - exp(-(lum - knee) / (ceiling - knee)));
+    lin *= lum > 1e-5 ? target / lum : 1.0;
+    color = half3(pow(lin, 1.0 / 2.2));
     // dither against banding
     float grain = fract(52.9829189 * fract(dot(in.position.xy, float2(0.06711056, 0.00583715))));
     color += half((grain - 0.5) / 255.0);
