@@ -80,7 +80,6 @@ Please open a GitHub issue request to translate to more languages. Thank you ver
 - [tranxuanthang](https://github.com/tranxuanthang) for [LRCLIB](https://lrclib.net), an open source Lyric library. Used when Spotify fails.
 - NetEase for their Lyrics, used when LRCLIB and Spotify fail.
 - fatbobman for ObservableDefaults
-- https://neteasecloudmusicapi-ten-wine.vercel.app for their NetEase API
 - LyricsX/ddddxxx for their ChineseConversion class (SwiftlyOpenCC)
 - sindresorhus for KeyboardShortcuts
 - [f728743](https://github.com/f728743) for the mesh gradient view.
