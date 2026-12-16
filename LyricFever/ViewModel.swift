@@ -413,9 +413,19 @@ import MediaRemoteAdapter
             return NetworkFetchReturn(lyrics: [], colorData: nil)
         }
         for networkLyricProvider in allNetworkLyricProviders {
+            // The fetch can be cancelled mid-search (e.g. the song or album was just marked instrumental)
+            if Task.isCancelled {
+                print("FetchAllNetworkLyrics: cancelled, stopping before \(networkLyricProvider.providerName)")
+                return NetworkFetchReturn(lyrics: [], colorData: nil)
+            }
             do {
                 print("FetchAllNetworkLyrics: fetching from \(networkLyricProvider.providerName)")
                 let lyrics = try await networkLyricProvider.fetchNetworkLyrics(trackName: currentlyPlayingName, trackID: currentlyPlaying, currentlyPlayingArtist: currentlyPlayingArtist, currentAlbumName: currentAlbumName)
+                // Don't save lyrics for a search that was cancelled while the provider was answering
+                if Task.isCancelled {
+                    print("FetchAllNetworkLyrics: cancelled, discarding the result from \(networkLyricProvider.providerName)")
+                    return NetworkFetchReturn(lyrics: [], colorData: nil)
+                }
                 if !lyrics.lyrics.isEmpty {
                     amplitude.track(eventType: "\(networkLyricProvider.providerName) Fetch")
                     print("FetchAllNetworkLyrics: returning lyrics from \(networkLyricProvider.providerName)")
@@ -438,6 +448,10 @@ import MediaRemoteAdapter
                 print("FetchAllNetworkLyrics: \(networkLyricProvider.providerName) track is a local file; running no-lyrics color/artwork fallback")
                 handleSpotifyNoLyricsFallback()
             } catch {
+                // A cancelled request throws too; that's not a provider failure worth listing
+                if Task.isCancelled {
+                    return NetworkFetchReturn(lyrics: [], colorData: nil)
+                }
                 print("Caught exception on \(networkLyricProvider.providerName): \(error)")
                 networkFetchErrors.append("\(networkLyricProvider.providerName): \(error.localizedDescription)")
             }
@@ -1020,6 +1034,7 @@ import MediaRemoteAdapter
             isFetching = true
             
             var networkLyrics: NetworkFetchReturn = await fetchAllNetworkLyrics()
+            try Task.checkCancellation()
             
             // verify non-stale trackID
             if initiatingTrackID != self.currentlyPlaying {
@@ -1086,6 +1101,9 @@ import MediaRemoteAdapter
     // the saved song when none exists yet (e.g. lyrics were never found).
     func markCurrentSongInstrumental() {
         guard let trackID = currentlyPlaying, let trackName = currentlyPlayingName else { return }
+        // Stop any lyric search that's still running for this song, right now
+        currentFetchTask?.cancel()
+        isFetching = false
         do {
             let fetchRequest: NSFetchRequest<SongObject> = SongObject.fetchRequest()
             fetchRequest.predicate = NSPredicate(format: "id == %@", trackID)

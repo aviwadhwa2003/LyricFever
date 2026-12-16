@@ -86,7 +86,7 @@ struct MenubarWindowView: View {
             Button("Mark Song as Instrumental") {
                 viewmodel.markCurrentSongInstrumental()
             }
-            .disabled(viewmodel.currentlyPlaying == nil || viewmodel.isFetching)
+            .disabled(viewmodel.currentlyPlaying == nil)
             Toggle("Mark Album as Instrumental", isOn: Binding(
                 get: { viewmodel.isCurrentAlbumInstrumental },
                 set: { viewmodel.setCurrentAlbumInstrumental($0) }
