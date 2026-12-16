@@ -25,8 +25,8 @@ class UserDefaultStorage {
     #endif
     @ObservableUserDefault(.init(key: "blurFullscreen", defaultValue: true, store: .standard))
     @ObservationIgnored var blurFullscreen: Bool
-    @ObservableUserDefault(.init(key: "animateOnStartupFullscreen", defaultValue: true, store: .standard))
-    @ObservationIgnored var animateOnStartupFullscreen: Bool
+    @ObservableUserDefault(.init(key: "artworkBackground", defaultValue: true, store: .standard))
+    @ObservationIgnored var artworkBackground: Bool
     @ObservableUserDefault(.init(key: "romanize", defaultValue: false, store: .standard))
     @ObservationIgnored var romanize: Bool
     @ObservableUserDefault(.init(key: "romanizeMetadata", defaultValue: true, store: .standard))

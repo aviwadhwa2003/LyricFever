@@ -23,6 +23,11 @@
 
 import simd
 import SwiftUI
+#if canImport(AppKit)
+import AppKit
+#else
+import UIKit
+#endif
 
 struct Uniforms {
     let pointCount: simd_int1
@@ -83,17 +88,22 @@ extension UnitPoint {
 
 extension Color {
     var simd: simd_float3 {
+        #if canImport(AppKit)
         // Convert SwiftUI Color to NSColor
-        let nsColor = NSColor(self)
-        
-        // Convert the color to the sRGB color space
-        let rgbColor = nsColor.usingColorSpace(.sRGB) ?? NSColor.white
-        
+        let platformColor = NSColor(self)
+        let rgbColor = platformColor.usingColorSpace(.sRGB) ?? NSColor.white
         var red: CGFloat = 0
         var green: CGFloat = 0
         var blue: CGFloat = 0
         rgbColor.getRed(&red, green: &green, blue: &blue, alpha: nil)
-        
+        #else
+        let platformColor = UIColor(self)
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        platformColor.getRed(&red, green: &green, blue: &blue, alpha: nil)
+        #endif
+
         return simd_float3(Float(red), Float(green), Float(blue))
     }
 }
