@@ -67,6 +67,7 @@ Please open a GitHub issue request to translate to more languages. Thank you ver
 - [InTheManXG](https://github.com/InTheManXG) for Simplified Chinese translations
 - ARui-tw for traditional chinese translations
 - [lcandy2](https://github.com/lcandy2) For their [pull request](https://github.com/aviwad/LyricFever/pull/68)
+- [Salman Navroz](https://github.com/salnav) For their [pull request](https://github.com/aviwad/LyricFever/pull/184) rewriting the search window results in AppKit
 
 ## Acknowledgements / Special Thanks
 - [Sparkle:](https://github.com/sparkle-project/Sparkle) For app updates
