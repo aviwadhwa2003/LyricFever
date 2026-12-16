@@ -654,11 +654,11 @@ class LyricCellView: NSView {
     func configure(primaryText: String, translationText: String?,
                    isCurrentLine: Bool, isLastLine: Bool, isPastLine: Bool,
                    blurRadius: CGFloat, animationDelay: Double = 0,
-                   skipAnimations: Bool = false, translationEnabled: Bool = true,
+                   skipAnimations: Bool = false,
                    wordTimings: [LyricWord]? = nil, currentTimeMS: TimeInterval = 0) {
-        // Only split out a bracketed aside when there's no translation already using
-        // the secondary-line slot -- with translation on, the bracket just reads inline.
-        if !translationEnabled, let extracted = extractBracketAnnotation(from: primaryText) {
+        // A leading or trailing bracketed aside is split out into its own smaller line, with or
+        // without a translation (the translation covers the main text only).
+        if let extracted = extractBracketAnnotation(from: primaryText) {
             primaryLabel.stringValue = extracted.main
             annotationLabel.stringValue = extracted.annotation
             annotationLabel.isHidden = false
@@ -1176,11 +1176,11 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 else                                          { primaryText = first.words }
                 let translation: String? = (
                     !self.translatedLyric.isEmpty
-                    && first.words != self.translatedLyric[0]) ? self.translatedLyric[0] : nil
+                    && translationSourceText(for: first.words) != self.translatedLyric[0]) ? self.translatedLyric[0] : nil
 
                 var firstMain = primaryText
                 var firstAnnotation: String? = nil
-                if self.translatedLyric.isEmpty, let extracted = extractBracketAnnotation(from: primaryText) {
+                if let extracted = extractBracketAnnotation(from: primaryText) {
                     firstMain = extracted.main
                     firstAnnotation = extracted.annotation
                 }
@@ -1288,7 +1288,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
 
             let translation: String?
             if !translatedLyric.isEmpty, i < translatedLyric.count,
-               element.words != translatedLyric[i] {
+               translationSourceText(for: element.words) != translatedLyric[i] {
                 translation = translatedLyric[i]
             } else {
                 translation = nil
@@ -1312,7 +1312,6 @@ struct LyricsNSScrollView: NSViewRepresentable {
                                  : min(CGFloat(distance) * 2.25, 9.0) * scale,
                 animationDelay:  animDelay,
                 skipAnimations:  !animated,
-                translationEnabled: !translatedLyric.isEmpty,
                 wordTimings:     element.wordTimings,                  // [word-sync]
                 currentTimeMS:   currentTimeMS())                      // [word-sync]
         }
