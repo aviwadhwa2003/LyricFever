@@ -78,6 +78,18 @@ class NetEaseLyricProvider: LyricProvider {
         return try JSONDecoder().decode(NetEaseLyrics.self, from: raw)
     }
 
+    /// Prefers NetEase's word-timed yrc when it has one, otherwise falls back to the plain lrc.
+    private func lyricLines(from neteaseLyrics: NetEaseLyrics) -> [LyricLine] {
+        if let yrc = neteaseLyrics.yrc?.lyric {
+            let wordSynced = NetEaseYrcParser.parseLyricLines(from: yrc)
+            if !wordSynced.isEmpty {
+                return wordSynced
+            }
+        }
+        guard let lrc = neteaseLyrics.lrc?.lyric else { return [] }
+        return parsedLyricLines(from: lrc)
+    }
+
     private func parsedLyricLines(from lrcText: String) -> [LyricLine] {
         let cleaned = unescapeHTMLEntities(in: lrcText)
         let fixed = fixNetEaseMalformedTimeTags(in: cleaned)
@@ -116,14 +128,13 @@ class NetEaseLyricProvider: LyricProvider {
                 continue
             }
 
-            guard let neteaseLyrics = try? await fetchLyrics(trackID: rawNeteaseResult.id),
-                  let neteaselrc = neteaseLyrics.lrc, let neteaseLrcString = neteaselrc.lyric else {
+            guard let neteaseLyrics = try? await fetchLyrics(trackID: rawNeteaseResult.id) else {
                 continue
             }
 
-            let lyrics = parsedLyricLines(from: neteaseLrcString)
+            let lyrics = lyricLines(from: neteaseLyrics)
             // NetEase incorrectly advertises lyrics for EVERY song when it only has the name, artist, composer at 0.0 *sigh*
-            if lyrics.last?.startTimeMS == 0.0 {
+            if lyrics.isEmpty || lyrics.last?.startTimeMS == 0.0 {
                 continue
             }
             return NetworkFetchReturn(lyrics: lyrics, colorData: nil)
@@ -192,9 +203,8 @@ extension NetEaseLyricProvider {
             guard let firstArtist = song.artists.first else { continue }
             do {
                 let neteaseLyrics = try await fetchLyrics(trackID: song.id)
-                guard let lrcText = neteaseLyrics.lrc?.lyric else { continue }
-                let parsed = parsedLyricLines(from: lrcText)
-                if parsed.last?.startTimeMS == 0.0 { continue }
+                let parsed = lyricLines(from: neteaseLyrics)
+                if parsed.isEmpty || parsed.last?.startTimeMS == 0.0 { continue }
                 results.append(SongResult(lyricType: "NetEase", songName: unescapeHTMLEntities(in: song.name), albumName: unescapeHTMLEntities(in: song.album.name), artistName: unescapeHTMLEntities(in: firstArtist.name), lyrics: parsed))
             } catch {
                 // ignore per-item failure
