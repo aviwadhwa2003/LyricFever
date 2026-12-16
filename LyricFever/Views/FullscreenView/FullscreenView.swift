@@ -407,9 +407,18 @@ struct FullscreenView: View {
             }
             .animation(.easeInOut(duration: 0.25), value: viewmodel.canDisplayLyrics)
         }
+        // The window's titlebar is transparent, so the content runs under it like in full screen.
+        .ignoresSafeArea(.container, edges: .top)
         .overlay(alignment: .topTrailing) {
+            // Vertically centred on the window's traffic lights.
+            #if os(macOS)
             glassToolbar
-            .padding(20)
+                .padding(.top, max(0, viewmodel.windowControlsCenterY - 22))
+                .padding(.trailing, 20)
+            #else
+            glassToolbar
+                .padding(20)
+            #endif
         }
         .task {
             supportedLanguages = await Task.detached {

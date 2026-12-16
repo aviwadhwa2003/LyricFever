@@ -25,19 +25,72 @@ extension NSScreen {
 /// windows full-screen capable on its own (`_implicitlyAllowsFullScreenPrimary` bails out for
 /// background-only processes), so the zoom button would stay a plain zoom button. Opting in with
 /// `.fullScreenPrimary` has to happen as the window is attached, before it is first shown.
+///
+/// It also reports where the window's traffic lights sit vertically, so the content can line its
+/// own top-right controls up with them (the titlebar is transparent and the content runs under it).
 struct FullscreenWindowConfigurator: NSViewRepresentable {
+    /// Distance from the top of the window to the centre of the traffic lights.
+    var onControlsCenterY: (CGFloat) -> Void
+
     final class WindowView: NSView {
+        var onControlsCenterY: (CGFloat) -> Void = { _ in }
+        private var observers: [NSObjectProtocol] = []
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
             guard let window else { return }
+            apply(to: window)
+            print("FullscreenWindow: fullScreenPrimary=\(window.collectionBehavior.contains(.fullScreenPrimary)), resizable=\(window.styleMask.contains(.resizable)), zoom enabled=\(window.standardWindowButton(.zoomButton)?.isEnabled ?? false), min size=\(window.minSize), max size=\(window.maxSize)")
+            // SwiftUI can rewrite the window's behaviour after the first attach, so re-assert it
+            // whenever the window becomes key, and re-measure the traffic lights after layout.
+            observers = [NSWindow.didBecomeKeyNotification, NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification]
+                .map { name in
+                    NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
+                        MainActor.assumeIsolated {
+                            guard let self, let window else { return }
+                            self.apply(to: window)
+                        }
+                    }
+                }
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window else { return }
+                self.measureControls(in: window)
+            }
+        }
+
+        private func apply(to window: NSWindow) {
             window.collectionBehavior.insert(.fullScreenPrimary)
+            window.collectionBehavior.remove(.fullScreenNone)
             window.styleMask.formUnion([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
+            measureControls(in: window)
         }
+
+        private func measureControls(in window: NSWindow) {
+            // In full screen the buttons live in a detached titlebar window, so keep the
+            // windowed measurement instead.
+            guard !window.styleMask.contains(.fullScreen),
+                  let button = window.standardWindowButton(.closeButton),
+                  let content = window.contentView else { return }
+            let inWindow = button.convert(button.bounds, to: nil)
+            let centerFromTop = content.frame.height - inWindow.midY
+            if centerFromTop > 0 { onControlsCenterY(centerFromTop) }
+        }
+
+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
     }
-    func makeNSView(context: Context) -> WindowView { WindowView() }
-    func updateNSView(_ nsView: WindowView, context: Context) {}
+
+    func makeNSView(context: Context) -> WindowView {
+        let view = WindowView()
+        view.onControlsCenterY = onControlsCenterY
+        return view
+    }
+    func updateNSView(_ nsView: WindowView, context: Context) {
+        nsView.onControlsCenterY = onControlsCenterY
+    }
 }
 #endif
 
@@ -205,7 +258,7 @@ struct LyricFever: App {
         Window("Lyric Fever: Fullscreen", id: "fullscreen") {
             FullscreenView()
                 .windowFullScreenBehavior(.enabled)
-                .background(FullscreenWindowConfigurator())
+                .background(FullscreenWindowConfigurator { viewmodel.windowControlsCenterY = $0 })
                 .frame(minWidth: 1100, minHeight: 760)
                 .preferredColorScheme(.dark)
                 .environment(viewmodel)
@@ -247,6 +300,7 @@ struct LyricFever: App {
                 }
         }
         .defaultSize(width: min(1280, NSScreen.mainWidth), height: min(820, NSScreen.mainHeight))
+        .windowResizability(.contentMinSize)
         Window("Lyric Fever: Onboarding", id: "onboarding") { // << here !!
             OnboardingWindow().frame(minWidth: 700, maxWidth: 700, minHeight: 600, maxHeight: 600, alignment: .center)
                 .environment(viewmodel)
