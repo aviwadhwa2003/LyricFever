@@ -35,6 +35,8 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
     final class WindowView: NSView {
         var onControlsCenterY: (CGFloat) -> Void = { _ in }
         private var observers: [NSObjectProtocol] = []
+        /// True from the start of the move into full screen until the window has left it again.
+        private var isInFullScreen = false
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -45,7 +47,7 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
             print("FullscreenWindow: fullScreenPrimary=\(window.collectionBehavior.contains(.fullScreenPrimary)), resizable=\(window.styleMask.contains(.resizable)), zoom enabled=\(window.standardWindowButton(.zoomButton)?.isEnabled ?? false), min size=\(window.minSize), max size=\(window.maxSize)")
             // SwiftUI can rewrite the window's behaviour after the first attach, so re-assert it
             // whenever the window becomes key, and re-measure the traffic lights after layout.
-            observers = [NSWindow.didBecomeKeyNotification, NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification]
+            observers = [NSWindow.didBecomeKeyNotification, NSWindow.didResizeNotification]
                 .map { name in
                     NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
                         MainActor.assumeIsolated {
@@ -54,6 +56,23 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
                         }
                     }
                 }
+            // Full screen only auto-hides the titlebar when the window has no toolbar, so the
+            // toolbar (see apply) is dropped on the way in and restored on the way out.
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let window else { return }
+                    self.isInFullScreen = true
+                    window.toolbar = nil
+                }
+            })
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let window else { return }
+                    self.isInFullScreen = false
+                    self.apply(to: window)
+                    DispatchQueue.main.async { self.measureControls(in: window) }
+                }
+            })
             DispatchQueue.main.async { [weak self, weak window] in
                 guard let self, let window else { return }
                 self.measureControls(in: window)
@@ -66,6 +85,17 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
             window.styleMask.formUnion([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
+            window.titlebarSeparatorStyle = .none
+            // An empty unified toolbar is what gives a titled window the full-height titlebar,
+            // with larger, vertically centred traffic lights and the larger corner radius.
+            if !isInFullScreen, window.toolbar == nil {
+                window.toolbar = NSToolbar()
+                window.toolbarStyle = .unified
+                DispatchQueue.main.async { [weak self, weak window] in
+                    guard let self, let window else { return }
+                    self.measureControls(in: window)
+                }
+            }
             measureControls(in: window)
         }
 
