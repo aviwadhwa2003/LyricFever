@@ -318,8 +318,27 @@ class LyricsDocumentView: NSView {
 
 // MARK: - Non-scrollable scroll view
 
+/// The view only ever scrolls programmatically (to centre the active line). Every route a
+/// person could scroll it by is swallowed here: trackpad / Magic Mouse / touch-screen
+/// scrolling and momentum (all delivered as scroll-wheel events), swipe and pinch gestures,
+/// and the keyboard scroll commands (arrows, space, page up/down, home/end).
 class NonScrollableScrollView: NSScrollView {
+    override var acceptsFirstResponder: Bool { false }
     override func scrollWheel(with event: NSEvent) { /* user scrolling disabled */ }
+    override func swipe(with event: NSEvent) {}
+    override func magnify(with event: NSEvent) {}
+    override func smartMagnify(with event: NSEvent) {}
+    override func keyDown(with event: NSEvent) {}
+    override func pageUp(_ sender: Any?) {}
+    override func pageDown(_ sender: Any?) {}
+    override func scrollPageUp(_ sender: Any?) {}
+    override func scrollPageDown(_ sender: Any?) {}
+    override func scrollLineUp(_ sender: Any?) {}
+    override func scrollLineDown(_ sender: Any?) {}
+    override func scrollToBeginningOfDocument(_ sender: Any?) {}
+    override func scrollToEndOfDocument(_ sender: Any?) {}
+    override func moveUp(_ sender: Any?) {}
+    override func moveDown(_ sender: Any?) {}
 }
 
 // MARK: - NSViewRepresentable
@@ -388,6 +407,8 @@ struct LyricsNSScrollView: NSViewRepresentable {
         scrollView.drawsBackground       = false
         scrollView.verticalScrollElasticity   = .none
         scrollView.horizontalScrollElasticity = .none
+        scrollView.allowsMagnification = false
+        scrollView.usesPredominantAxisScrolling = true
 
         let documentView = LyricsDocumentView()
         documentView.topPadding    = padding
