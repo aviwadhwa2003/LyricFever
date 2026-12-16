@@ -48,8 +48,23 @@ struct FullscreenView: View {
         #endif
     }
 
+    /// Album art edge at scale 1 (the layout was designed at this size).
     var artworkSide: CGFloat {
         viewmodel.canDisplayLyrics ? 550 : 700
+    }
+
+    /// Height of the title, progress bar, controls and hint under the art, at scale 1.
+    static let belowArtHeight: CGFloat = 215
+
+    /// How much to scale the whole layout for a window of this size: the art, title, progress
+    /// bar, controls and the lyrics all follow it. 1 is the size the layout was designed at (a
+    /// 1512x982 screen). Rounded to steps so a live resize doesn't re-lay-out the lyrics every pixel.
+    func layoutScale(in size: CGSize) -> CGFloat {
+        let columnWidth = viewmodel.canDisplayLyrics ? size.width / 2 : size.width
+        let byWidth = columnWidth / (artworkSide + 206)
+        let byHeight = size.height / (artworkSide + Self.belowArtHeight + 120)
+        let raw = min(byWidth, byHeight)
+        return min(max((raw * 40).rounded() / 40, 0.3), 2.0)
     }
 
     @ViewBuilder var songControls: some View {
@@ -246,16 +261,16 @@ struct FullscreenView: View {
         }
     }
 
+    /// Built at its design size and scaled as a whole by the caller.
     @ViewBuilder var albumArt: some View {
         VStack(alignment: .leading) {
-            Spacer()
             if let artworkImage = viewmodel.artworkImage {
                 #if os(macOS)
                 Image(nsImage: artworkImage)
                     .resizable()
                     .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
-                    .frame(width: viewmodel.canDisplayLyrics ? 550 : 700, height: viewmodel.canDisplayLyrics ? 550 : 700)
+                    .frame(width: artworkSide, height: artworkSide)
                     .scaleEffect(viewmodel.isPlaying ? 1 : 0.88)
                     .animation(.bouncy(duration: 0.45, extraBounce: 0.05), value: viewmodel.isPlaying)
                 #else
@@ -263,7 +278,7 @@ struct FullscreenView: View {
                     .resizable()
                     .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
-                    .frame(width: canDisplayLyrics ? 550 : 700, height: canDisplayLyrics ? 550 : 700)
+                    .frame(width: artworkSide, height: artworkSide)
                     .scaleEffect(viewmodel.isPlaying ? 1 : 0.88)
                     .animation(.bouncy(duration: 0.45, extraBounce: 0.05), value: viewmodel.isPlaying)
                 #endif
@@ -276,7 +291,7 @@ struct FullscreenView: View {
                     .background(.gray)
                     .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
-                    .frame(width: viewmodel.canDisplayLyrics ? 550 : 650, height: viewmodel.canDisplayLyrics ? 550 : 650)
+                    .frame(width: artworkSide, height: artworkSide)
                     .scaleEffect(viewmodel.isPlaying ? 1 : 0.88)
                     .animation(.bouncy(duration: 0.45, extraBounce: 0.05), value: viewmodel.isPlaying)
             }
@@ -302,10 +317,8 @@ struct FullscreenView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 20)
                 .padding(.top, 6)
-            Spacer()
         }
-        .frame(width: artworkSide)
-        .frame(maxWidth: .infinity)
+        .frame(width: artworkSide, height: artworkSide + Self.belowArtHeight, alignment: .top)
     }
 
     var isPlaybackHover: Bool {
@@ -347,7 +360,7 @@ struct FullscreenView: View {
         }
     }
 
-    @ViewBuilder func lyrics(padding: CGFloat) -> some View {
+    @ViewBuilder func lyrics(padding: CGFloat, scale: CGFloat) -> some View {
         let lyricsEmpty = viewmodel.currentlyPlayingLyrics.isEmpty
         ZStack {
             // Scroll view is always fully opaque so it can pre-position silently
@@ -364,7 +377,8 @@ struct FullscreenView: View {
                 // [word-sync] The player clock includes a 400ms lead while fullscreen is open so
                 // line-change animations land on time; word highlighting should follow the actual audio.
                 isPlaying:               viewmodel.isPlaying,
-                currentTimeMS:           { viewmodel.currentTimeValue(for: Date()) - (viewmodel.animatedDisplay ? 400 : 0) }
+                currentTimeMS:           { viewmodel.currentTimeValue(for: Date()) - (viewmodel.animatedDisplay ? 400 : 0) },
+                scale:                   scale
             )
             .mask(
                 // Plain [.clear, .black, .clear] only hits full opacity at the exact
@@ -400,11 +414,13 @@ struct FullscreenView: View {
 
     var body: some View {
         GeometryReader { geo in
-            HStack {
+            let scale = layoutScale(in: geo.size)
+            HStack(spacing: 0) {
                 albumArt
-                    .frame(minWidth: 0.50*(geo.size.width), maxWidth: viewmodel.canDisplayLyrics ? 0.50*(geo.size.width) : .infinity)
+                    .scaleEffect(scale)
+                    .frame(width: viewmodel.canDisplayLyrics ? 0.50*(geo.size.width) : geo.size.width, height: geo.size.height)
                 if viewmodel.canDisplayLyrics {
-                    lyrics(padding: 0.5*(geo.size.height))
+                    lyrics(padding: 0.5*(geo.size.height), scale: scale)
                         .frame(minWidth: 0.50*(geo.size.width), maxWidth: 0.50*(geo.size.width))
                         .transition(.opacity)
                 }
