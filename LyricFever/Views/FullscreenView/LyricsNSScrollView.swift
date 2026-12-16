@@ -822,6 +822,11 @@ struct LyricsNSScrollView: NSViewRepresentable {
     /// [word-sync] Live song position in ms, read once per display frame to drive word highlighting.
     let currentTimeMS:           @MainActor () -> TimeInterval
 
+    /// [word-sync] Apple Music moves to the next line about 1s before its first word (measured: the
+    /// scroll starts ~1.0s ahead and has mostly settled ~0.45s before the word), once the line
+    /// before it has been sung. The player's own index only advances 400ms ahead.
+    private static let nextLineLeadMS: TimeInterval = 1000
+
     // MARK: Coordinator
 
     class Coordinator: NSObject {
@@ -850,6 +855,9 @@ struct LyricsNSScrollView: NSViewRepresentable {
         /// updateNSView call (lyrics/currentIndex don't go stale between calls; only `time` does,
         /// and that's read separately every tick via timeProvider).
         @MainActor var focusedIndicesProvider: (() -> Set<Int>)?
+        /// The line the view is treating as current right now (see `effectiveIndex`), re-read every
+        /// tick: it can move ahead of the player's index purely from time passing.
+        @MainActor var primaryIndexProvider: (() -> Int?)?
         @MainActor var lastFocusedIndices: Set<Int> = []
         /// Re-runs the full cell refresh -- used when focusedIndices changes purely from time
         /// passing (an extra focused line's own words finishing) with no other state change to
@@ -928,7 +936,9 @@ struct LyricsNSScrollView: NSViewRepresentable {
             // A multi-line-focused line drops out of focus exactly when ITS OWN words finish --
             // purely from time passing, with no other state change to otherwise trigger a
             // normal refresh. Re-check every tick so that still happens promptly.
-            if let fresh = c.focusedIndicesProvider?(), fresh != c.lastFocusedIndices {
+            let freshPrimary = c.primaryIndexProvider?()
+            if let fresh = c.focusedIndicesProvider?(),
+               fresh != c.lastFocusedIndices || freshPrimary != c.prevIndex {
                 c.lastFocusedIndices = fresh
                 c.refreshTick?()
             }
@@ -953,15 +963,22 @@ struct LyricsNSScrollView: NSViewRepresentable {
         // [word-sync] Reassigned every call so these close over the current `self` (lyrics/
         // currentIndex as of the last update, which is all they need -- only `time` has to be
         // read fresh every tick, and that already goes through timeProvider above).
-        c.focusedIndicesProvider = { [self] in focusedIndices(primary: currentIndex, time: currentTimeMS()) }
+        c.focusedIndicesProvider = { [self] in
+            focusedIndices(primary: effectiveIndex(time: currentTimeMS()), time: currentTimeMS())
+        }
+        c.primaryIndexProvider = { [self] in effectiveIndex(time: currentTimeMS()) }
         c.refreshTick = { [self] in
-            refreshCells(coordinator: c, animated: true)
-            // The line being held on screen may have just finished: move on to the next.
+            let primary = effectiveIndex(time: currentTimeMS())
+            c.prevIndex = primary
+            c.prevIndexWasNil = primary == nil
+            refreshCells(coordinator: c, focusIndex: primary, animated: true)
+            // The line being held on screen may have just finished, or the next one is due: move on.
             c.syncDocumentFrame()
-            if let idx = scrollIndex(primary: currentIndex, focused: c.lastFocusedIndices) {
+            if let idx = scrollIndex(primary: primary, focused: c.lastFocusedIndices) {
                 scrollToCenter(coordinator: c, index: idx, animated: true)
             }
         }
+        let primary = effectiveIndex(time: currentTimeMS())
 
         if padding != c.prevPadding {
             c.prevPadding = padding
@@ -970,7 +987,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
         }
 
         let lyricsChanged      = lyrics != c.prevLyrics
-        let indexBecameValid   = c.prevIndexWasNil && currentIndex != nil
+        let indexBecameValid   = c.prevIndexWasNil && primary != nil
         let suppressAnimations = lyricsChanged || indexBecameValid
 
         if lyricsChanged {
@@ -980,23 +997,23 @@ struct LyricsNSScrollView: NSViewRepresentable {
         }
 
         let needsRefresh = lyricsChanged
-            || currentIndex         != c.prevIndex
+            || primary              != c.prevIndex
             || romanizedLyrics      != c.prevRomanized
             || chineseConversionLyrics != c.prevChinese
             || translatedLyric      != c.prevTranslated
             || blurFullscreen       != c.prevBlur
         
         // Capture before prevIndex is updated so we know if the index itself moved.
-        let indexJustChanged = currentIndex != c.prevIndex && currentIndex != nil
+        let indexJustChanged = primary != c.prevIndex && primary != nil
 
         if needsRefresh {
-            c.prevIndex             = currentIndex
-            c.prevIndexWasNil       = currentIndex == nil
+            c.prevIndex             = primary
+            c.prevIndexWasNil       = primary == nil
             c.prevRomanized         = romanizedLyrics
             c.prevChinese           = chineseConversionLyrics
             c.prevTranslated        = translatedLyric
             c.prevBlur              = blurFullscreen
-            refreshCells(coordinator: c, animated: !suppressAnimations)
+            refreshCells(coordinator: c, focusIndex: primary, animated: !suppressAnimations)
         }
 
         // [word-sync] Every line has its own scheduled animations, not just the focused ones.
@@ -1010,13 +1027,13 @@ struct LyricsNSScrollView: NSViewRepresentable {
         // For layout-only changes (romanization / translation toggle) correct the scroll
         // position synchronously — before AppKit renders — so the user never sees a jump.
         let layoutOnlyChange = needsRefresh && !indexJustChanged && !lyricsChanged
-        if layoutOnlyChange, let idx = scrollIndex(primary: currentIndex, focused: c.lastFocusedIndices) {
+        if layoutOnlyChange, let idx = scrollIndex(primary: primary, focused: c.lastFocusedIndices) {
             c.documentView.layoutSubtreeIfNeeded()
             scrollToCenter(coordinator: c, index: idx, animated: false)
         }
 
         // Scroll after layout has settled.
-        let targetIndex = scrollIndex(primary: currentIndex, focused: c.lastFocusedIndices)
+        let targetIndex = scrollIndex(primary: primary, focused: c.lastFocusedIndices)
         DispatchQueue.main.async { [c] in
             c.syncDocumentFrame()   // re-check now that real dimensions are known
             if let idx = targetIndex {
@@ -1062,7 +1079,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 sv.contentView.scroll(to: NSPoint(x: 0, y: targetY))
                 sv.reflectScrolledClipView(sv.contentView)
             }
-            // currentIndex == nil but no pending pre-position → keep current scroll position.
+            // No current line but no pending pre-position → keep current scroll position.
         }
     }
 
@@ -1073,7 +1090,22 @@ struct LyricsNSScrollView: NSViewRepresentable {
         for v in dv.lyricViews { v.removeFromSuperview() }
         dv.lyricViews = lyrics.map { _ in LyricCellView() }
         for v in dv.lyricViews { dv.addSubview(v) }
-        refreshCells(coordinator: coordinator, animated: false)
+        refreshCells(coordinator: coordinator, focusIndex: effectiveIndex(time: currentTimeMS()), animated: false)
+    }
+
+    /// [word-sync] The line the view treats as current. Normally the player's index, but a
+    /// word-synced line that has been fully sung hands focus to the next line early, ~1s before
+    /// its first word (see `nextLineLeadMS`) -- never before the line has finished, so it is
+    /// never cut off, and never for line-synced lyrics, whose lines have no end time to wait for.
+    /// A pure function of the time, so a seek or a pause can't leave it stale.
+    private func effectiveIndex(time: TimeInterval) -> Int? {
+        guard let currentIndex else { return nil }
+        let next = currentIndex + 1
+        guard currentIndex < lyrics.count, next < lyrics.count,
+              let lastWord = lyrics[currentIndex].wordTimings?.last else { return currentIndex }
+        let lineEnd = lastWord.startTimeMS + lastWord.durationMS
+        let nextStart = lyrics[next].wordTimings?.first?.startTimeMS ?? lyrics[next].startTimeMS
+        return time >= max(lineEnd, nextStart - Self.nextLineLeadMS) ? next : currentIndex
     }
 
     /// [word-sync] The primary active line, plus any earlier lines whose own last word hasn't
@@ -1108,9 +1140,9 @@ struct LyricsNSScrollView: NSViewRepresentable {
         return overlapping.min() ?? primary
     }
 
-    private func refreshCells(coordinator: Coordinator, animated: Bool = true) {
+    private func refreshCells(coordinator: Coordinator, focusIndex: Int?, animated: Bool = true) {
         let count = lyrics.count
-        let focused = focusedIndices(primary: currentIndex, time: currentTimeMS())
+        let focused = focusedIndices(primary: focusIndex, time: currentTimeMS())
         for (i, view) in coordinator.documentView.lyricViews.enumerated() {
             guard i < count else { break }
             let element = lyrics[i]
@@ -1133,10 +1165,10 @@ struct LyricsNSScrollView: NSViewRepresentable {
             }
 
             let isCurrentLine = focused.contains(i)
-            let isPastLine = (currentIndex.map { i < $0 } ?? false) && !isCurrentLine
+            let isPastLine = (focusIndex.map { i < $0 } ?? false) && !isCurrentLine
             // An extra focused (still-finishing) line reads as fully in-focus like the primary
             // one -- zero distance, same as the primary gets -- not partway dimmed/blurred.
-            let distance   = isCurrentLine ? 0 : (currentIndex.map { abs(i - $0) } ?? 0)
+            let distance   = isCurrentLine ? 0 : (focusIndex.map { abs(i - $0) } ?? 0)
             let animDelay  = isPastLine ? 0 : min(Double(distance) * 0.05, 0.3)
 
             view.configure(
@@ -1145,7 +1177,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 isCurrentLine:   isCurrentLine,
                 isLastLine:      (i == count - 1),
                 isPastLine:      isPastLine,
-                blurRadius:      blurFullscreen ? (currentIndex == nil ? 9.0 : min(CGFloat(distance) * 2.25, 9.0)) : 0.0,
+                blurRadius:      blurFullscreen ? (focusIndex == nil ? 9.0 : min(CGFloat(distance) * 2.25, 9.0)) : 0.0,
                 animationDelay:  animDelay,
                 skipAnimations:  !animated,
                 translationEnabled: !translatedLyric.isEmpty,
