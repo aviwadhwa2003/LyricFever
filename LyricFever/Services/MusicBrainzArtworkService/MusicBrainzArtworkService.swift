@@ -17,15 +17,37 @@ import Foundation
 import AppKit
 
 class MusicBrainzArtworkService {
+    // MusicBrainz rejects clients without an identifying User-Agent (503, which can surface as a TLS
+    // abort): https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting
+    private static var userAgent: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+        return "LyricFever/\(version) ( https://github.com/aviwadhwa2003/LyricFever )"
+    }
+
     static func findMbid(albumName: String, artistName: String) async -> String? {
 //        https://musicbrainz.org/ws/2/release/?query=artist:charli%20xcx%20AND%20album:super%20ultra&fmt=json
-        if let mbidUrl = URL(string: "https://musicbrainz.org/ws/2/release/?query=artist:\(artistName) AND album:\(albumName)&fmt=json"), let mbidData = try? await URLSession.shared.data(from: mbidUrl), let mbidResponse = try? JSONDecoder().decode(MusicBrainzReply.self, from: mbidData.0), let mbid = mbidResponse.releases.first?.id {
-            return mbid
+        let query = "artist:\(artistName) AND album:\(albumName)"
+        // Strict encoding: "&", "+" and "#" in a name must not end up splitting or changing the query
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+        guard let encodedQuery = query.addingPercentEncoding(withAllowedCharacters: allowed),
+              let mbidUrl = URL(string: "https://musicbrainz.org/ws/2/release/?query=\(encodedQuery)&fmt=json") else {
+            return nil
         }
-        
-        return nil
+        var request = URLRequest(url: mbidUrl)
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                print("\(#function) MusicBrainz answered \((response as? HTTPURLResponse)?.statusCode ?? -1)")
+                return nil
+            }
+            return try JSONDecoder().decode(MusicBrainzReply.self, from: data).releases.first?.id
+        } catch {
+            print("\(#function) failed: \(error)")
+            return nil
+        }
     }
-    
+
     static func artworkUrl(_ mbid: String) -> URL? {
         return URL(string:"https://coverartarchive.org/release/\(mbid)/front")
     }
