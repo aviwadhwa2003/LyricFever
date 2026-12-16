@@ -25,9 +25,15 @@ enum MusicType {
 
 @main
 struct LyricFever: App {
-    @State var viewmodel = ViewModel.shared
+    @State var viewmodel: ViewModel
     @Environment(\.openWindow) var openWindow
     @Environment(\.openURL) var openURL
+    
+    init() {
+        // Must run before anything reads UserDefaults or opens the CoreData store
+        SandboxMigration.runIfNeeded()
+        _viewmodel = State(initialValue: ViewModel.shared)
+    }
     
     private func fetchArtwork() async -> NSImage? {
         if let artwork = await viewmodel.currentPlayerInstance.artworkImage {
