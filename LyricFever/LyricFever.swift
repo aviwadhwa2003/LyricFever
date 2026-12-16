@@ -18,6 +18,29 @@ extension NSScreen {
     }
 }
 
+#if os(macOS)
+/// Lets the fullscreen window use the green button for full screen.
+///
+/// Lyric Fever is an `LSUIElement` agent, and AppKit never makes a background-only process's
+/// windows full-screen capable on its own (`_implicitlyAllowsFullScreenPrimary` bails out for
+/// background-only processes), so the zoom button would stay a plain zoom button. Opting in with
+/// `.fullScreenPrimary` has to happen as the window is attached, before it is first shown.
+struct FullscreenWindowConfigurator: NSViewRepresentable {
+    final class WindowView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            window.collectionBehavior.insert(.fullScreenPrimary)
+            window.styleMask.formUnion([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+        }
+    }
+    func makeNSView(context: Context) -> WindowView { WindowView() }
+    func updateNSView(_ nsView: WindowView, context: Context) {}
+}
+#endif
+
 enum MusicType {
     case spotify
     case appleMusic
@@ -182,22 +205,14 @@ struct LyricFever: App {
         Window("Lyric Fever: Fullscreen", id: "fullscreen") {
             FullscreenView()
                 .windowFullScreenBehavior(.enabled)
+                .background(FullscreenWindowConfigurator())
+                .frame(minWidth: 1100, minHeight: 760)
                 .preferredColorScheme(.dark)
                 .environment(viewmodel)
                 .onAppear {
-                    // Block "Esc" button
-                    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { (aEvent) -> NSEvent? in
-                            if aEvent.keyCode == 53 { // if esc pressed
-                                return nil
-                            }
-                            return aEvent
-                        }
                     Task { @MainActor in
+                        // Opens as a regular window; the green button (or ⌃⌘F) makes it full screen.
                         let window = NSApp.windows.first {$0.identifier?.rawValue == "fullscreen"}
-                        window?.collectionBehavior = .fullScreenPrimary
-                        if window?.styleMask.rawValue != 49167 {
-                            window?.toggleFullScreen(true)
-                        }
                         viewmodel.fullscreenScreen = window?.screen
                         viewmodel.fullscreenOnActiveSpace = window?.occlusionState.contains(.visible) ?? false
                         for token in viewmodel.fullscreenObserverTokens {
@@ -231,7 +246,7 @@ struct LyricFever: App {
                     viewmodel.fullscreenObserverTokens = []
                 }
         }
-        .defaultSize(width: NSScreen.mainWidth, height: NSScreen.mainHeight)
+        .defaultSize(width: min(1280, NSScreen.mainWidth), height: min(820, NSScreen.mainHeight))
         Window("Lyric Fever: Onboarding", id: "onboarding") { // << here !!
             OnboardingWindow().frame(minWidth: 700, maxWidth: 700, minHeight: 600, maxHeight: 600, alignment: .center)
                 .environment(viewmodel)
