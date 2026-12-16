@@ -21,16 +21,11 @@ struct SearchResultsNSTableView: NSViewRepresentable {
             ("provider", "Lyric Provider"),
             ("song", "Song Name"),
             ("album", "Album Name"),
-            ("artist", "Artist Name"),
-            ("wordSync", "Word Synced")
+            ("artist", "Artist Name")
         ] {
             let col = NSTableColumn(identifier: .init(id))
             col.title = title
             col.resizingMask = .autoresizingMask
-            if id == "wordSync" {
-                col.width = 90
-                col.maxWidth = 100
-            }
             tableView.addTableColumn(col)
         }
 
@@ -89,8 +84,6 @@ extension SearchResultsNSTableView.Coordinator: NSTableViewDelegate {
             text = result.albumName
         case "artist":
             text = result.artistName
-        case "wordSync":
-            text = result.isWordSynced ? "✓" : ""
         default:         
             text = ""
         }
