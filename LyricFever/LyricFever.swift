@@ -338,7 +338,7 @@ struct LyricFever: App {
             FullscreenView()
                 .windowFullScreenBehavior(.enabled)
                 .background(FullscreenWindowConfigurator { viewmodel.windowControlsCenterY = $0 })
-                .frame(minWidth: 1100, minHeight: 760)
+                .frame(minWidth: 640, minHeight: 440)
                 .preferredColorScheme(.dark)
                 .environment(viewmodel)
                 .onAppear {
