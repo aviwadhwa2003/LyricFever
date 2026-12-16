@@ -547,6 +547,14 @@ class LyricCellView: NSView {
         label.usesSingleLineMode = true
     }
 
+    /// Drops the word overlays so the next `configure` builds them again from the new timings.
+    func discardWordOverlays() {
+        clearWordOverlays()
+        wordHighlight = nil
+        annotationHighlight = nil
+        lastHighlightSignature = nil
+    }
+
     private func clearWordOverlays() {
         for container in wordOverlays { container.removeFromSuperview() }
         wordOverlays = []
@@ -683,7 +691,9 @@ class LyricCellView: NSView {
         // are being built at all, or its text changed, e.g. a romanization toggle).
         if hasWordHighlight {
             let texts = [wordHighlight?.displayedText ?? "", annotationHighlight?.displayedText ?? ""]
-            if wordOverlaysBuiltForText != texts {
+            // Only once the cell has a width: with none, no overlays can be built, and marking
+            // them built would stop a later refresh from trying again.
+            if wordOverlaysBuiltForText != texts, bounds.width > 0 {
                 wordOverlaysBuiltForText = texts
                 rebuildWordOverlays(nowSongMS: currentTimeMS, fadeIn: focusChanged && isCurrentLine && isPlaying)
             }
@@ -994,10 +1004,14 @@ struct LyricsNSScrollView: NSViewRepresentable {
         let indexBecameValid   = c.prevIndexWasNil && primary != nil
         let suppressAnimations = lyricsChanged || indexBecameValid
 
+        // Lyrics replaced while others were showing (a search result swapped in for the current
+        // song): keep the cells and the scroll position so the swap isn't visible. A song change
+        // clears the lyrics first, so it still gets a fresh set of cells.
+        let hotSwap = lyricsChanged && !c.prevLyrics.isEmpty && !lyrics.isEmpty
         if lyricsChanged {
             c.prevLyrics = lyrics
             c.pendingPrePosition = true    // arm the one-shot pre-position
-            rebuildCells(coordinator: c)   // always instant inside rebuildCells
+            rebuildCells(coordinator: c, reusingCells: hotSwap)   // always instant inside rebuildCells
         }
 
         let needsRefresh = lyricsChanged
@@ -1032,6 +1046,13 @@ struct LyricsNSScrollView: NSViewRepresentable {
         // position synchronously — before AppKit renders — so the user never sees a jump.
         let layoutOnlyChange = needsRefresh && !indexJustChanged && !lyricsChanged
         if layoutOnlyChange, let idx = scrollIndex(primary: primary, focused: c.lastFocusedIndices) {
+            c.documentView.layoutSubtreeIfNeeded()
+            scrollToCenter(coordinator: c, index: idx, animated: false)
+        }
+
+        // A hot swap with the same current line: lay the new lines out and put the scroll back where
+        // it was before anything is drawn, so nothing is seen to move.
+        if hotSwap, !indexJustChanged, let idx = scrollIndex(primary: primary, focused: c.lastFocusedIndices) {
             c.documentView.layoutSubtreeIfNeeded()
             scrollToCenter(coordinator: c, index: idx, animated: false)
         }
@@ -1089,11 +1110,27 @@ struct LyricsNSScrollView: NSViewRepresentable {
 
     // MARK: Cell management
 
-    private func rebuildCells(coordinator: Coordinator) {
+    private func rebuildCells(coordinator: Coordinator, reusingCells: Bool = false) {
         let dv = coordinator.documentView!
-        for v in dv.lyricViews { v.removeFromSuperview() }
-        dv.lyricViews = lyrics.map { _ in LyricCellView() }
-        for v in dv.lyricViews { dv.addSubview(v) }
+        if reusingCells {
+            // Keep the cells that are already laid out, with their alpha, blur and size, and only
+            // add or drop the ones at the end. A brand-new cell has no width until the document view
+            // lays it out, and a word-synced line configured at zero width gets no word overlays.
+            var views = dv.lyricViews
+            while views.count > lyrics.count { views.removeLast().removeFromSuperview() }
+            while views.count < lyrics.count {
+                let view = LyricCellView(frame: NSRect(x: 0, y: 0, width: dv.bounds.width, height: 1))
+                dv.addSubview(view)
+                views.append(view)
+            }
+            dv.lyricViews = views
+            // The old lines' word overlays carry the old timings; each is rebuilt for the new ones.
+            for v in views { v.discardWordOverlays() }
+        } else {
+            for v in dv.lyricViews { v.removeFromSuperview() }
+            dv.lyricViews = lyrics.map { _ in LyricCellView() }
+            for v in dv.lyricViews { dv.addSubview(v) }
+        }
         refreshCells(coordinator: coordinator, focusIndex: effectiveIndex(time: currentTimeMS()), animated: false)
     }
 
