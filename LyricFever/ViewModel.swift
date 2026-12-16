@@ -24,7 +24,7 @@ import MediaRemoteAdapter
     static let shared = ViewModel()
     
     // Apple Music Tahoe broken AppleScript workaround
-    let musicController = MediaController(bundleIdentifier: "com.apple.Music")
+    let musicController = MediaController()
 //    var appleMusicUniqueIdentifier: String?
 
     var currentlyPlaying: String?
@@ -34,6 +34,10 @@ import MediaRemoteAdapter
     
     var artworkImage: NSImage?
     var currentArtworkURL: URL?
+    @ObservationIgnored private var appleMusicRawTrackName: String?
+    @ObservationIgnored private var lastArtworkTrackTitle: String?
+    @ObservationIgnored private var lastArtworkColorKey: String?
+    @ObservationIgnored private var lastArtworkColorInt: Int32?
 
     var duration: Int = 0
     var currentTime = CurrentTimeWithStoredDate(currentTime: 0)
@@ -50,26 +54,64 @@ import MediaRemoteAdapter
         musicController.onTrackInfoReceived = { data in
             print("Track info received")
             Task { @MainActor in
-//                if self.appleMusicUniqueIdentifier == data.payload.uniqueIdentifier {
-//                    print("Apple Music Artwork Workaround: Ignoring artwork for existing song")
-//                    return
-//                } else {
-//                    self.appleMusicUniqueIdentifier = data.payload.uniqueIdentifier
-//                }
                 guard self.currentPlayer == .appleMusic else {
                     return
                 }
-                guard let artwork = data?.payload.artwork else {
+                guard let payload = data?.payload,
+                      payload.bundleIdentifier == "com.apple.Music" || payload.applicationName == "Music" else {
+                    return
+                }
+                if let artwork = payload.artwork {
+                    self.artworkImage = artwork
+                    self.lastArtworkTrackTitle = payload.title
+                    let artworkKey = "\(payload.uniqueIdentifier)-\(payload.artworkDataBase64?.count ?? 0)"
+                    if self.lastArtworkColorKey != artworkKey {
+                        self.lastArtworkColorKey = artworkKey
+                        let colorInt = artwork.findWhiteTextLegibleMostSaturatedDominantColor()
+                        self.lastArtworkColorInt = colorInt
+                        self.currentBackground = self.intToRGB(colorInt)
+                        if let trackID = self.currentlyPlaying,
+                           payload.title == nil || self.appleMusicRawTrackName == nil || payload.title == self.appleMusicRawTrackName {
+                            ColorDataService.saveColorToCoreData(trackID: trackID, songColor: colorInt)
+                        }
+                    }
+                } else {
                     if self.currentlyPlaying == nil {
                         self.artworkImage = nil
                     }
                     print("Apple Music Artwork Workaround: Ignoring No Artwork")
-                    return
                 }
-                guard data?.payload.applicationName == "Music" else {
-                    return
+
+                // Sync playback state against Music.app's real playerState (MediaRemote can emit stale isPlaying=true when other apps like browsers/Douyin switch Now Playing)
+                if let mediaIsPlaying = payload.isPlaying, mediaIsPlaying != self.isPlaying {
+                    let realIsPlaying = self.appleMusicPlayer.isRunning && self.appleMusicPlayer.isPlaying
+                    if realIsPlaying != self.isPlaying {
+                        print("Apple Music verified playback sync: isPlaying -> \(realIsPlaying)")
+                        self.isPlaying = realIsPlaying
+                    }
                 }
-                self.artworkImage = artwork
+
+                // Resync lyric updater immediately when the user seeks/scrubs in Apple Music
+                if self.isPlaying,
+                   self.showLyrics,
+                   self.userDefaultStorage.hasOnboarded,
+                   !self.currentlyPlayingLyrics.isEmpty,
+                   (payload.title == nil || self.appleMusicRawTrackName == nil || payload.title == self.appleMusicRawTrackName),
+                   let elapsedSeconds = payload.currentElapsedTime {
+                    let realIsPlaying = self.appleMusicPlayer.isRunning && self.appleMusicPlayer.isPlaying
+                    if !realIsPlaying {
+                        self.isPlaying = false
+                        return
+                    }
+                    let offsetMS = 400.0 + (self.animatedDisplay ? 400.0 : 0.0) + (self.airplayDelay ? -2000.0 : 0.0)
+                    let actualMS = elapsedSeconds * 1000.0 + offsetMS
+                    let expectedMS = self.currentTime.currentTime + Date().timeIntervalSince(self.currentTime.storedDate) * 1000.0
+                    if abs(actualMS - expectedMS) > 1500 {
+                        print("Apple Music seek detected (expected \(Int(expectedMS))ms, actual \(Int(actualMS))ms), restarting lyric updater")
+                        self.currentTime = CurrentTimeWithStoredDate(currentTime: actualMS)
+                        self.startLyricUpdater()
+                    }
+                }
             }
             // This will only be called for Apple Music events
         }
@@ -420,9 +462,15 @@ import MediaRemoteAdapter
     
     func callColorDataServiceOnLyricColorOrArtwork(colorData: Int32?) {
         if currentPlayer == .appleMusic {
-            if let currentlyPlaying, let backgroundColor = artworkImage?.findWhiteTextLegibleMostSaturatedDominantColor() {
-                ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
-                print("ViewModel Refresh Lyrics: New color \(backgroundColor) saved for track \(currentlyPlaying)")
+            let artworkMatchesTrack = lastArtworkTrackTitle == nil || appleMusicRawTrackName == nil || lastArtworkTrackTitle == appleMusicRawTrackName
+            if let currentlyPlaying, artworkMatchesTrack {
+                let backgroundColor = lastArtworkColorInt ?? artworkImage?.findWhiteTextLegibleMostSaturatedDominantColor()
+                if let backgroundColor {
+                    self.lastArtworkColorInt = backgroundColor
+                    self.currentBackground = intToRGB(backgroundColor)
+                    ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
+                    print("ViewModel Refresh Lyrics: New color \(backgroundColor) saved for track \(currentlyPlaying)")
+                }
             }
         } else {
             if let currentlyPlaying, let backgroundColor = colorData {
@@ -617,16 +665,26 @@ import MediaRemoteAdapter
         }
         let currentlyPlayingName = (notification.userInfo?["Name"] as? String)
         guard let currentlyPlayingName else {
+            self.appleMusicRawTrackName = nil
             self.currentlyPlayingName = nil
             currentlyPlayingArtist = nil
             currentAlbumName = nil
             return
         }
         if currentlyPlayingName == "" {
+            self.appleMusicRawTrackName = nil
             self.currentlyPlayingName = nil
             currentlyPlayingArtist = nil
             currentAlbumName = nil
         } else {
+            if self.appleMusicRawTrackName != currentlyPlayingName {
+                self.appleMusicRawTrackName = currentlyPlayingName
+                if self.lastArtworkTrackTitle != currentlyPlayingName {
+                    self.artworkImage = nil
+                    self.lastArtworkColorInt = nil
+                    self.lastArtworkColorKey = nil
+                }
+            }
             self.currentlyPlayingName = currentlyPlayingName
             currentlyPlayingArtist = (notification.userInfo?["Artist"] as? String)
             currentAlbumName = (notification.userInfo?["Album"] as? String)
@@ -700,10 +758,12 @@ import MediaRemoteAdapter
                 if let currentTrackName = appleMusicPlayer.trackName, let currentArtistName = appleMusicPlayer.artistName, let duration = appleMusicPlayer.duration, let currentAlbumName = appleMusicPlayer.albumName {
                     // Don't set currentlyPlaying here: the persistentID change triggers the appleMusicFetch which will set spotify's currentlyPlaying
                     if currentTrackName == "" {
+                        self.appleMusicRawTrackName = nil
                         currentlyPlayingName = nil
                         currentlyPlayingArtist = nil
                         self.currentAlbumName = nil
                     } else {
+                        self.appleMusicRawTrackName = currentTrackName
                         currentlyPlayingName = currentTrackName
                         currentlyPlayingArtist = currentArtistName
                         self.duration = duration
@@ -807,6 +867,8 @@ import MediaRemoteAdapter
             // Then we set the current index to the one before our anticipated index
             if lastIndex > 0 {
                 currentlyPlayingLyricsIndex = lastIndex-1
+            } else {
+                currentlyPlayingLyricsIndex = nil
             }
         } else {
             #if os(macOS)
@@ -890,6 +952,13 @@ import MediaRemoteAdapter
         guard let currentlyPlaying else {
             return
         }
+        let artworkMatchesTrack = lastArtworkTrackTitle == nil || appleMusicRawTrackName == nil || lastArtworkTrackTitle == appleMusicRawTrackName
+        if currentPlayer == .appleMusic, artworkMatchesTrack, let colorInt = lastArtworkColorInt {
+            self.currentBackground = intToRGB(colorInt)
+            ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: colorInt)
+            return
+        }
+
         let fetchRequest: NSFetchRequest<IDToColor> = IDToColor.fetchRequest()
         fetchRequest.predicate = NSPredicate(format: "id == %@", currentlyPlaying) // Replace trackID with the desired value
 
@@ -897,6 +966,13 @@ import MediaRemoteAdapter
             let results = try coreDataContainer.viewContext.fetch(fetchRequest)
             if let idToColor = results.first {
                 self.currentBackground = intToRGB(idToColor.songColor)
+            } else if let artwork = self.artworkImage, (currentPlayer != .appleMusic || artworkMatchesTrack) {
+                let colorInt = artwork.findWhiteTextLegibleMostSaturatedDominantColor()
+                if currentPlayer == .appleMusic {
+                    self.lastArtworkColorInt = colorInt
+                }
+                self.currentBackground = intToRGB(colorInt)
+                ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: colorInt)
             } else {
                 self.currentBackground = nil
             }
@@ -1128,12 +1204,12 @@ extension ViewModel {
     func appleMusicFetch() async throws {
         // check coredata for apple music persistent id -> spotify id mapping
         if let coreDataSpotifyID = fetchSpotifyIDFromPersistentIDCoreData() {
-            if !Task.isCancelled {
-                print("Apple Music CoreData Fetch: setting currentlyPlaying to \(coreDataSpotifyID)")
-                self.currentlyPlaying = coreDataSpotifyID
-                return
-            }
+            try Task.checkCancellation()
+            print("Apple Music CoreData Fetch: setting currentlyPlaying to \(coreDataSpotifyID)")
+            self.currentlyPlaying = coreDataSpotifyID
+            return
         }
+        try Task.checkCancellation()
         print("Apple Music Fetch: No CoreData val. Fetching from network")
         try await appleMusicNetworkFetch()
     }

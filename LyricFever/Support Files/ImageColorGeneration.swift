@@ -105,13 +105,14 @@ extension NSImage {
         return Int32(bitPattern: UInt32(combinedValue))
     }
     func adjustedColor(_ nsColor: NSColor) -> NSColor {
+        let srgbColor = nsColor.usingColorSpace(.sRGB) ?? nsColor
         // Convert NSColor to HSB components
         var hue: CGFloat = 0
         var saturation: CGFloat = 0
         var brightness: CGFloat = 0
         var alpha: CGFloat = 0
         
-        nsColor.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        srgbColor.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
         
         // Adjust brightness
         brightness = max(brightness - 0.2, 0.1)

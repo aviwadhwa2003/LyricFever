@@ -114,8 +114,10 @@ class FloatingPanel<Content: View>: NSPanel {
     }
     
     func fadeIn() {
-        self.alphaValue = 0.0
-        self.animator().alphaValue = 1.0
+        NSAnimationContext.runAnimationGroup { animation in
+            animation.duration = 0.15
+            self.animator().alphaValue = 1.0
+        }
     }
     
     func fadeOut() {
@@ -126,10 +128,16 @@ class FloatingPanel<Content: View>: NSPanel {
     }
     
      
+    private func performSuperClose() {
+        super.close()
+    }
+
     override func close() {
         NSAnimationContext.runAnimationGroup { animation in
-            animation.completionHandler = {
-                super.close()
+            animation.duration = 0.1
+            animation.completionHandler = { [weak self] in
+                guard let self, !self.isPresented else { return }
+                self.performSuperClose()
             }
             self.animator().alphaValue = 0.0
         }
