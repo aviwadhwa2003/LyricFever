@@ -53,10 +53,14 @@ enum SpotifyLocalFileArtworkService {
     /// track's title or is contained by it, otherwise the fuzzy similarity of the two.
     private static func titleSimilarity(trackName: String, path: String) -> Double {
         var stem = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
-        if let range = stem.range(of: #"^\d+[\s._-]+"#, options: .regularExpression) {
+        // Leading track numbers, including disc.track forms like "2.04 " or "1-07 "
+        if let range = stem.range(of: #"^(?:\d+[\s._-]+)+"#, options: .regularExpression), range.upperBound < stem.endIndex {
             stem.removeSubrange(range)
         }
         guard !stem.isEmpty, !trackName.isEmpty else { return 0 }
+        if normalized(stem) == normalized(trackName) {
+            return 1.5   // the file is named exactly for the track, not just something containing its title
+        }
         if stem.localizedCaseInsensitiveContains(trackName) || trackName.localizedCaseInsensitiveContains(stem) {
             return 1
         }
@@ -166,8 +170,13 @@ enum SpotifyLocalFileArtworkService {
             print("SpotifyLocalFileArtworkService: every file named \(trackName) is tagged with a different album than \(albumName ?? "?")")
             return nil
         }
-        // Within the best album tier, the first (best path match) that has a cover
-        guard let chosen = loaded.first(where: { $0.tier == bestTier && $0.image != nil }) else {
+        // Within the best album tier, the best title/path match that has a cover; when several tie
+        // (the same album ripped twice), the sharper cover.
+        func area(_ image: NSImage?) -> CGFloat { (image?.size.width ?? 0) * (image?.size.height ?? 0) }
+        let withCover = loaded.filter { $0.tier == bestTier && $0.image != nil }
+        guard let chosen = withCover.max(by: { a, b in
+            a.score != b.score ? a.score < b.score : area(a.image) < area(b.image)
+        }) else {
             print("SpotifyLocalFileArtworkService: the file(s) for \(albumName ?? "this album") have no embedded artwork")
             return nil
         }
