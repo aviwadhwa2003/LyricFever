@@ -19,7 +19,7 @@ class PetitLyricsProvider: LyricProvider {
     private let isEnabled = false
 
     private func songs(trackName: String, artistName: String, maxCount: Int) async throws -> [PetitSong] {
-        var request = URLRequest(url: URL(string: "https://p1.petitlyrics.com/api/GetPetitLyricsData.php")!, timeoutInterval: 10)
+        var request = URLRequest(url: URL(string: "https://p1.petitlyrics.com/api/GetPetitLyricsData.php")!, timeoutInterval: lyricProviderRequestTimeout)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         let fields = [

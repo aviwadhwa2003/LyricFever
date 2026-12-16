@@ -23,7 +23,7 @@ class SpicyLyricsProvider: LyricProvider {
         components.path = path
         components.queryItems = query.isEmpty ? nil : query
         guard let url = components.url else { throw URLError(.badURL) }
-        var request = URLRequest(url: url, timeoutInterval: 15)
+        var request = URLRequest(url: url, timeoutInterval: lyricProviderRequestTimeout)
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("Lyric Fever (https://github.com/aviwad/LyricFever)", forHTTPHeaderField: "User-Agent")
 
