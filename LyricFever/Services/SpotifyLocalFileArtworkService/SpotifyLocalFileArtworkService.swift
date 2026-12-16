@@ -60,24 +60,7 @@ enum SpotifyLocalFileArtworkService {
         if stem.localizedCaseInsensitiveContains(trackName) || trackName.localizedCaseInsensitiveContains(stem) {
             return 1
         }
-        return editSimilarity(trackName.lowercased(), stem.lowercased())
-    }
-
-    /// 1 - (Levenshtein distance / longer length). Stricter than Jaro-Winkler, which scores two unrelated
-    /// romanised titles ("Kawaranai kara koso" / "Kinou Karano Eshaku") as ~0.87 because they share a
-    /// start and a letter pattern.
-    static func editSimilarity(_ a: String, _ b: String) -> Double {
-        let a = Array(a), b = Array(b)
-        guard !a.isEmpty, !b.isEmpty else { return 0 }
-        var previous = Array(0...b.count)
-        for i in 1...a.count {
-            var current = [i] + Array(repeating: 0, count: b.count)
-            for j in 1...b.count {
-                current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
-            }
-            previous = current
-        }
-        return 1 - Double(previous[b.count]) / Double(max(a.count, b.count))
+        return TextSimilarity.editSimilarity(trackName, stem)
     }
 
     private static func candidatePaths() -> [String] {

@@ -41,11 +41,25 @@ class MusicBrainzArtworkService {
                 print("\(#function) MusicBrainz answered \((response as? HTTPURLResponse)?.statusCode ?? -1)")
                 return nil
             }
-            return try JSONDecoder().decode(MusicBrainzReply.self, from: data).releases.first?.id
+            let releases = try JSONDecoder().decode(MusicBrainzReply.self, from: data).releases
+            // The search is fuzzy and always returns *something* (e.g. for a file titled just "track10"),
+            // so only accept a release whose title and artist really are the album and artist we asked for.
+            guard let release = releases.first(where: { isMatch($0, albumName: albumName, artistName: artistName) }) else {
+                print("\(#function) no release matched \"\(albumName)\" by \"\(artistName)\" (\(releases.count) results)")
+                return nil
+            }
+            return release.id
         } catch {
             print("\(#function) failed: \(error)")
             return nil
         }
+    }
+
+    private static func isMatch(_ release: MusicBrainzReply.MusicBrainzRelease, albumName: String, artistName: String) -> Bool {
+        guard let title = release.title, TextSimilarity.namesMatch(title, albumName) else {
+            return false
+        }
+        return release.artistNames.contains { TextSimilarity.namesMatch($0, artistName) }
     }
 
     static func artworkUrl(_ mbid: String) -> URL? {
