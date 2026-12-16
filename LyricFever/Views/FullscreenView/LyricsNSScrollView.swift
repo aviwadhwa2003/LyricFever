@@ -154,21 +154,22 @@ class LyricCellView: NSView {
     private var wordOverlaysBuiltForText: [String]?
     /// Settled lift of a normal word (measured off Apple Music: ~6px at 2x).
     private static let wordLiftOffset: CGFloat = 3.0
-    /// Words sung for at least this long (ms) get the per-letter emphasis animation.
-    private static let emphasisMinDurationMS: TimeInterval = 800
-    /// Per-letter emphasis, measured frame by frame off Apple Music's held words: each letter
-    /// springs up ~3pt (peaking ~3.5pt) and swells ~3.5%, with the letters' starts staggered
-    /// across the first half of the word. Spring: mass 1, stiffness 65, damping 8 (zeta 0.5,
-    /// ~16% overshoot, first peak ~0.45s), which reproduces 4px at 185ms and 7px at 420ms.
-    private static let emphasisLift: CGFloat = 3.0
-    private static let emphasisScale: CGFloat = 1.035
-    private static let emphasisSpringStiffness: CGFloat = 65
-    private static let emphasisSpringDamping: CGFloat = 8
+    /// Per-letter emphasis for held words (see `LyricWordHighlight.WordSpan.isHeld`), measured
+    /// frame by frame off Apple Music: each letter springs up and swells on its own delay, then
+    /// settles back a little. One underdamped spring (mass 1, stiffness 25, damping 3: zeta 0.3,
+    /// first peak 0.66s, ~37% overshoot) fits Apple's letter lift to within a pixel. It settles
+    /// ~3.3pt up and ~4% larger, peaking at ~4.5pt and ~5.5%.
+    private static let emphasisLift: CGFloat = 3.3
+    private static let emphasisScale: CGFloat = 1.04
+    private static let emphasisSpringStiffness: CGFloat = 25
+    private static let emphasisSpringDamping: CGFloat = 3
     /// Delay before the first letter starts rising, after the word starts being sung.
-    private static let emphasisFirstLetterDelay: TimeInterval = 0.08
-    /// The letters' starts span this fraction of the word's duration (measured ~0.4).
-    private static let emphasisStaggerSpanFraction: Double = 0.5
-    private static let emphasisMaxStagger: TimeInterval = 0.25
+    private static let emphasisFirstLetterDelay: TimeInterval = 0.13
+    /// The first letter's start to the last letter's start. Apple's was ~0.38s for both a
+    /// five-letter and a three-letter word, so the pitch between letters is this divided by the
+    /// gaps, and a word too short for it gets half its own duration instead.
+    private static let emphasisStaggerSpan: TimeInterval = 0.38
+    private static let emphasisStaggerSpanMaxFraction: Double = 0.5
     private static let focusFadeDuration: TimeInterval = 0.4
     /// [word-sync] Whether playback is running, and the song position the overlays were last
     /// frozen at while it wasn't. Core Animation keeps its own clock, so pausing the song
@@ -280,7 +281,7 @@ class LyricCellView: NSView {
             let wordBeginMediaTime = nowMediaTime + (span.startTimeMS - nowSongMS) / 1000.0
 
             // Held words animate letter by letter instead of as one unit.
-            if span.durationMS >= Self.emphasisMinDurationMS,
+            if span.isHeld,
                setupEmphasizedWord(span: span, container: container, wordRect: rect,
                                    displayedText: wordHighlight.displayedText, font: font, textW: textW,
                                    alignment: label.alignment, wordBeginMediaTime: wordBeginMediaTime,
@@ -484,7 +485,7 @@ class LyricCellView: NSView {
 
         let durationSeconds = span.durationMS / 1000.0
         let stagger = letters.count > 1
-            ? min(Self.emphasisMaxStagger, durationSeconds * Self.emphasisStaggerSpanFraction / Double(letters.count))
+            ? min(Self.emphasisStaggerSpan, durationSeconds * Self.emphasisStaggerSpanMaxFraction) / Double(letters.count - 1)
             : 0
 
         for (order, letter) in letters.enumerated() {
@@ -510,31 +511,27 @@ class LyricCellView: NSView {
                 letterView.addSubview(label)
                 host.addSubview(letterView)
 
-                let lift = CASpringAnimation(keyPath: "transform.translation.y")
-                lift.mass = 1
-                lift.stiffness = Self.emphasisSpringStiffness
-                lift.damping = Self.emphasisSpringDamping
-                lift.initialVelocity = 0
-                lift.fromValue = 0.0
-                lift.toValue = -Self.emphasisLift
-                lift.beginTime = begin
-                lift.duration = lift.settlingDuration
-                lift.fillMode = .both
-                lift.isRemovedOnCompletion = false
-                letterView.layer?.add(lift, forKey: "letterLift")
-
-                let swell = CASpringAnimation(keyPath: "transform.scale")
-                swell.mass = 1
-                swell.stiffness = Self.emphasisSpringStiffness
-                swell.damping = Self.emphasisSpringDamping
-                swell.initialVelocity = 0
-                swell.fromValue = 1.0
-                swell.toValue = Self.emphasisScale
-                swell.beginTime = begin
-                swell.duration = swell.settlingDuration
-                swell.fillMode = .both
-                swell.isRemovedOnCompletion = false
-                letterView.layer?.add(swell, forKey: "letterSwell")
+                // Lift and swell are one spring on the whole transform, because a layer-backed
+                // NSView's layer is anchored at its top-left corner, not its centre: a plain
+                // scale would grow the letter down and to the right. The scale is made about the
+                // letter's centre here instead, so it swells in place.
+                var settled = CATransform3DIdentity
+                settled.m11 = Self.emphasisScale
+                settled.m22 = Self.emphasisScale
+                settled.m41 = relative.width / 2 * (1 - Self.emphasisScale)
+                settled.m42 = relative.height / 2 * (1 - Self.emphasisScale) - Self.emphasisLift
+                let emphasis = CASpringAnimation(keyPath: "transform")
+                emphasis.mass = 1
+                emphasis.stiffness = Self.emphasisSpringStiffness
+                emphasis.damping = Self.emphasisSpringDamping
+                emphasis.initialVelocity = 0
+                emphasis.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+                emphasis.toValue = NSValue(caTransform3D: settled)
+                emphasis.beginTime = begin
+                emphasis.duration = emphasis.settlingDuration
+                emphasis.fillMode = .both
+                emphasis.isRemovedOnCompletion = false
+                letterView.layer?.add(emphasis, forKey: "letterEmphasis")
             }
         }
         return true

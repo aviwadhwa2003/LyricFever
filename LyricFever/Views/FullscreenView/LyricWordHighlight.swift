@@ -12,7 +12,7 @@
 //  fade) and (b) lifts into place once via a soft spring (mass 1, stiffness 14, damping 7)
 //  when it starts being sung.
 //
-//  Held words (sung for 0.8s or longer) get Apple Music's per-letter emphasis on top: each letter
+//  Held words (see WordSpan.isHeld) get Apple Music's per-letter emphasis on top: each letter
 //  springs up and swells slightly on its own delay, a wave that runs ahead of the sweep (see
 //  setupEmphasizedWord in LyricsNSScrollView.swift; values measured off a screen recording).
 //
@@ -32,8 +32,17 @@ import AppKit
 /// One word's placement in time.
 struct LyricWordHighlight {
     /// How dim not-yet-sung text is, relative to fully sung (1.0).
-    /// Measured off Apple Music's active line: unsung text sits at ~0.7 of fully sung.
-    static let unsungAlpha: CGFloat = 0.7
+    /// Measured off Apple Music's active line: unsung text sits at ~0.75-0.8 of fully sung.
+    static let unsungAlpha: CGFloat = 0.78
+
+    /// A word counts as held, and gets the per-letter emphasis, when it is sung for at least this
+    /// long (ms). Apple Music emphasised a word swept over ~0.9s and left one swept over ~0.8s alone.
+    static let heldMinDurationMS: TimeInterval = 800
+    /// A word of Chinese, Japanese or Korean characters also has to be slow per character, since a
+    /// word of several characters sung at an even pace is just a normal word. Apple Music left
+    /// a four-syllable word sung at ~0.2s a syllable alone and emphasised a three-syllable one
+    /// sung at ~0.3s a syllable.
+    static let heldMinPerCharacterMS: TimeInterval = 300
 
     struct WordSpan {
         let text: String
@@ -41,6 +50,24 @@ struct LyricWordHighlight {
         let charRange: Range<Int>
         let startTimeMS: TimeInterval
         let durationMS: TimeInterval
+
+        /// Whether this word is held long enough for the per-letter emphasis.
+        var isHeld: Bool {
+            let characters = text.filter { !$0.isWhitespace }
+            guard !characters.isEmpty, durationMS >= LyricWordHighlight.heldMinDurationMS else { return false }
+            guard characters.unicodeScalars.contains(where: Self.isCJK) else { return true }
+            return durationMS / Double(characters.count) >= LyricWordHighlight.heldMinPerCharacterMS
+        }
+
+        private static func isCJK(_ scalar: Unicode.Scalar) -> Bool {
+            switch scalar.value {
+            case 0x1100...0x11FF, 0x3040...0x30FF, 0x3130...0x318F, 0x3400...0x4DBF,
+                 0x4E00...0x9FFF, 0xAC00...0xD7AF, 0xF900...0xFAFF:
+                return true
+            default:
+                return false
+            }
+        }
     }
 
     let displayedText: String
