@@ -353,6 +353,10 @@ struct LyricsNSScrollView: NSViewRepresentable {
     let blurFullscreen:          Bool
     let padding:                 CGFloat
 
+    /// Before the first lyric line (the song has only just started) every line is blurred the
+    /// full 9pt, except the first, which is a little clearer since it is about to be sung.
+    private static let firstLineBlurBeforeStart: CGFloat = 6.75
+
     // MARK: Coordinator
 
     class Coordinator: NSObject {
@@ -577,7 +581,9 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 isCurrentLine:   isCurrentLine,
                 isLastLine:      (i == count - 1),
                 isPastLine:      isPastLine,
-                blurRadius:      blurFullscreen ? (currentIndex == nil ? 9.0 : min(CGFloat(distance) * 2.25, 9.0)) : 0.0,
+                blurRadius:      !blurFullscreen ? 0.0
+                                 : currentIndex == nil ? (i == 0 ? Self.firstLineBlurBeforeStart : 9.0)
+                                 : min(CGFloat(distance) * 2.25, 9.0),
                 animationDelay:  animDelay,
                 skipAnimations:  !animated,
                 translationEnabled: !translatedLyric.isEmpty)
