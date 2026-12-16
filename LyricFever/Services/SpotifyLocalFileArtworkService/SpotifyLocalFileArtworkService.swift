@@ -128,6 +128,20 @@ enum SpotifyLocalFileArtworkService {
     }
 
     private static func embeddedArtwork(at url: URL) async -> NSImage? {
+        if let image = await avFoundationArtwork(at: url) {
+            return image
+        }
+        // AVFoundation doesn't reliably expose cover art embedded in FLAC files
+        if url.pathExtension.lowercased() == "flac",
+           let data = FlacPictureReader.pictureData(at: url),
+           let image = NSImage(data: data) {
+            print("SpotifyLocalFileArtworkService: read the FLAC picture block directly")
+            return image
+        }
+        return nil
+    }
+
+    private static func avFoundationArtwork(at url: URL) async -> NSImage? {
         let asset = AVURLAsset(url: url)
         let metadataItems: [AVMetadataItem]
         do {
