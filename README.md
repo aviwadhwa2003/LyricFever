@@ -70,6 +70,15 @@ Please open a GitHub issue request to translate to more languages. Thank you ver
 - [lcandy2](https://github.com/lcandy2) For their [pull request](https://github.com/aviwad/LyricFever/pull/68)
 - [NoobZang](https://github.com/NoobZang) For their [pull request](https://github.com/aviwadhwa2003/LyricFever/pull/186/)
 
+## Building
+The Amplitude analytics key is kept out of git. Before building, create it from the sample:
+
+```
+cp amplitudeKey.swift.example LyricFever/amplitudeKey.swift
+```
+
+Then put your own key in it (or leave the placeholder; analytics just won't go anywhere useful).
+
 ## Acknowledgements / Special Thanks
 - [Sparkle:](https://github.com/sparkle-project/Sparkle) For app updates
 - [Amplitude:](https://amplitude.com) For app analytics
