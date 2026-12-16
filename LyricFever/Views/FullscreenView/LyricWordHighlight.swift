@@ -138,24 +138,55 @@ struct LyricWordHighlight {
 final class LyricWordHighlightDriver: NSObject {
     private var displayLink: CADisplayLink?
     private let onTick: @MainActor () -> Void
+    private weak var view: NSView?
+    private var occlusionObserver: NSObjectProtocol?
+    /// What the owner asked for; the link also stays paused while the window can't be seen.
+    private var requestedPaused = true
 
     init(view: NSView, onTick: @escaping @MainActor () -> Void) {
         self.onTick = onTick
+        self.view = view
         super.init()
         let link = view.displayLink(target: self, selector: #selector(tick))
         link.isPaused = true
         link.add(to: .main, forMode: .common)
         displayLink = link
+        // A window that is covered, minimized or on another Space drops `.visible` from its
+        // occlusion state but keeps its display link running, so it would otherwise keep waking
+        // up every frame for lyrics nobody can see.
+        occlusionObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self, let window = note.object as? NSWindow, window === self.view?.window else { return }
+                self.applyPause()
+            }
+        }
+    }
+
+    private var isWindowVisible: Bool {
+        // No window yet (not attached) counts as visible, so setup order can't strand the link.
+        view?.window?.occlusionState.contains(.visible) ?? true
+    }
+
+    private func applyPause() {
+        displayLink?.isPaused = requestedPaused || !isWindowVisible
     }
 
     /// Paused whenever nothing needs animating (not playing, or the active line has no word
-    /// timings), so an idle fullscreen window isn't waking up 60 times a second.
+    /// timings) or the window isn't visible, so an idle fullscreen window isn't waking up 60
+    /// times a second.
     var isPaused: Bool {
         get { displayLink?.isPaused ?? true }
-        set { displayLink?.isPaused = newValue }
+        set {
+            requestedPaused = newValue
+            applyPause()
+        }
     }
 
     func stop() {
+        if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
+        occlusionObserver = nil
         displayLink?.invalidate()
         displayLink = nil
     }
