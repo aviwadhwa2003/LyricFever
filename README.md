@@ -66,8 +66,9 @@ Please open a GitHub issue request to translate to more languages. Thank you ver
 ## Other Contributors
 - [InTheManXG](https://github.com/InTheManXG) for Simplified Chinese translations
 - ARui-tw for traditional chinese translations
-- [lcandy2](https://github.com/lcandy2) For their [pull request](https://github.com/aviwad/LyricFever/pull/68)
 - [Salman Navroz](https://github.com/salnav) For their [pull request](https://github.com/aviwad/LyricFever/pull/184) rewriting the search window results in AppKit
+- [lcandy2](https://github.com/lcandy2) For their [pull request](https://github.com/aviwad/LyricFever/pull/68)
+- [NoobZang](https://github.com/NoobZang) For their [pull request](https://github.com/aviwadhwa2003/LyricFever/pull/186/)
 
 ## Acknowledgements / Special Thanks
 - [Sparkle:](https://github.com/sparkle-project/Sparkle) For app updates
@@ -88,4 +89,5 @@ Please open a GitHub issue request to translate to more languages. Thank you ver
 - LyricsX/MxIris for their Spotify TOTP fix and NetEase lyric provider. `NetEaseEapiClient.swift` is adapted from [LyricsKit](https://github.com/MxIris-LyricsX-Project/LyricsKit) and remains under the [MPL-2.0](https://mozilla.org/MPL/2.0/); the rest of the project is MIT.
 - [Mecab-Swift](https://github.com/shinjukunian/Mecab-Swift) by [shinjukunian](https://github.com/shinjukunian) for the excellent Japanese Romanization 
 - Christian Selig for his efficient image color averaging technique
+- NoobZang for 
 - Various StackOverflow snippets
