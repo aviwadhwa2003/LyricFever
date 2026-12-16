@@ -83,9 +83,11 @@ class NetEaseLyricProvider: LyricProvider {
         if let yrc = neteaseLyrics.yrc?.lyric {
             let wordSynced = NetEaseYrcParser.parseLyricLines(from: yrc)
             if !wordSynced.isEmpty {
+                print("NetEase: using word-synced YRC lyrics (\(wordSynced.count) lines)")
                 return wordSynced
             }
         }
+        print("NetEase: no usable YRC, falling back to line-synced LRC")
         guard let lrc = neteaseLyrics.lrc?.lyric else { return [] }
         return parsedLyricLines(from: lrc)
     }
