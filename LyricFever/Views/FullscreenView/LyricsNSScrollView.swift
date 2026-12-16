@@ -15,12 +15,25 @@ import SwiftUI
 
 // Sizes measured against Apple Music fullscreen lyrics on a 1512pt-wide display:
 // wrapped-line pitch 60pt (Apple) vs 46.5pt (was 40pt font) => ~1.28x. Column runs close to the right edge.
-private let primaryFont     = NSFont.boldSystemFont(ofSize: 51)
-private let translationFont = NSFont.systemFont(ofSize: 42, weight: .semibold)
-private let annotationFont  = NSFont.boldSystemFont(ofSize: primaryFont.pointSize * 0.58)
-private let cellPad:     CGFloat = 26
-private let labelGap:    CGFloat = 3
-private let trailInset:  CGFloat = 50
+// Everything below is multiplied by the view's scale (1 at the size those measurements were
+// taken at), so the lyrics grow and shrink with the window. Set via `setLyricScale`.
+private var lyricScale: CGFloat = 1
+private var primaryFont     = NSFont.boldSystemFont(ofSize: 51)
+private var translationFont = NSFont.systemFont(ofSize: 42, weight: .semibold)
+private var annotationFont  = NSFont.boldSystemFont(ofSize: 51 * 0.58)
+private var cellPad:     CGFloat = 26
+private var labelGap:    CGFloat = 3
+private var trailInset:  CGFloat = 50
+
+private func setLyricScale(_ scale: CGFloat) {
+    lyricScale = scale
+    primaryFont     = NSFont.boldSystemFont(ofSize: 51 * scale)
+    translationFont = NSFont.systemFont(ofSize: 42 * scale, weight: .semibold)
+    annotationFont  = NSFont.boldSystemFont(ofSize: 51 * scale * 0.58)
+    cellPad    = 26 * scale
+    labelGap   = 3 * scale
+    trailInset = 50 * scale
+}
 
 /// Height of a single wrapped text block at a given width.
 /// Builds a from-scratch TextKit stack for `text` laid out in `font`, constrained to `width`,
@@ -57,7 +70,7 @@ private func textHeight(_ text: String, font: NSFont, width: CGFloat) -> CGFloat
 private func rowHeight(primary: String, translation: String?,
                         annotation: String? = nil, cellWidth: CGFloat) -> CGFloat {
     let textW = cellWidth - 2 * cellPad
-    guard textW > 0 else { return cellPad * 2 + 50 }
+    guard textW > 0 else { return cellPad * 2 + 50 * lyricScale }
     var h = textHeight(primary, font: primaryFont, width: textW) + 2 * cellPad
     if let t = translation, !t.isEmpty {
         h += textHeight(t, font: translationFont, width: textW) + labelGap
@@ -65,7 +78,7 @@ private func rowHeight(primary: String, translation: String?,
     if let a = annotation, !a.isEmpty {
         h += textHeight(a, font: annotationFont, width: textW) + labelGap
     }
-    return max(h, 50)
+    return max(h, 50 * lyricScale)
 }
 
 // MARK: - Lyric cell view (fully frame-based — NO Auto Layout on labels)
@@ -115,6 +128,14 @@ class LyricCellView: NSView {
         annotationLabel.isHidden = true
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Re-reads the (scaled) fonts and lays the labels out again.
+    func applyScale() {
+        primaryLabel.font     = primaryFont
+        translationLabel.font = translationFont
+        annotationLabel.font  = annotationFont
+        layoutLabels()
+    }
 
     override func resizeSubviews(withOldSize _: NSSize) {
         layoutLabels()
@@ -352,6 +373,8 @@ struct LyricsNSScrollView: NSViewRepresentable {
     let translatedLyric:         [String]
     let blurFullscreen:          Bool
     let padding:                 CGFloat
+    /// Size of the lyrics relative to the size they were designed at (1 = 51pt lines).
+    var scale:                   CGFloat = 1
 
     /// Before the first lyric line (the song has only just started) every line is blurred the
     /// full 9pt, except the first, which is a little clearer since it is about to be sung.
@@ -372,6 +395,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
         var prevTranslated:        [String]     = []
         var prevBlur:              Bool         = false
         var prevPadding:           CGFloat      = 0
+        var prevScale:             CGFloat      = 1
         /// Set when lyrics change so only the first async fires the pre-position logic.
         var pendingPrePosition:    Bool         = false
 
@@ -445,6 +469,19 @@ struct LyricsNSScrollView: NSViewRepresentable {
             c.documentView.bottomPadding = padding
         }
 
+        // The window was resized: re-measure everything at the new size before the checks below.
+        let scaleChanged = abs(scale - c.prevScale) > 0.0001
+        if scaleChanged {
+            c.prevScale = scale
+            setLyricScale(scale)
+            for v in c.documentView.lyricViews { v.applyScale() }
+            // Give every cell its new width and height now, so what is configured below
+            // (word overlays in particular) is positioned against the final layout.
+            c.syncDocumentFrame()
+            c.documentView.needsLayout = true
+            c.documentView.layoutSubtreeIfNeeded()
+        }
+
         let lyricsChanged      = lyrics != c.prevLyrics
         let indexBecameValid   = c.prevIndexWasNil && currentIndex != nil
         let suppressAnimations = lyricsChanged || indexBecameValid
@@ -461,6 +498,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
             || chineseConversionLyrics != c.prevChinese
             || translatedLyric      != c.prevTranslated
             || blurFullscreen       != c.prevBlur
+            || scaleChanged
         
         // Capture before prevIndex is updated so we know if the index itself moved.
         let indexJustChanged = currentIndex != c.prevIndex && currentIndex != nil
@@ -472,7 +510,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
             c.prevChinese           = chineseConversionLyrics
             c.prevTranslated        = translatedLyric
             c.prevBlur              = blurFullscreen
-            refreshCells(coordinator: c, animated: !suppressAnimations)
+            refreshCells(coordinator: c, animated: !suppressAnimations && !scaleChanged)
         }
 
         // Sync document frame (content height may have changed).
@@ -582,8 +620,8 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 isLastLine:      (i == count - 1),
                 isPastLine:      isPastLine,
                 blurRadius:      !blurFullscreen ? 0.0
-                                 : currentIndex == nil ? (i == 0 ? Self.firstLineBlurBeforeStart : 9.0)
-                                 : min(CGFloat(distance) * 2.25, 9.0),
+                                 : currentIndex == nil ? (i == 0 ? Self.firstLineBlurBeforeStart : 9.0) * scale
+                                 : min(CGFloat(distance) * 2.25, 9.0) * scale,
                 animationDelay:  animDelay,
                 skipAnimations:  !animated,
                 translationEnabled: !translatedLyric.isEmpty)
