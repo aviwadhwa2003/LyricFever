@@ -531,7 +531,11 @@ struct LyricsNSScrollView: NSViewRepresentable {
             if let idx = targetIndex {
                 // A lyric is active — clear any pending pre-position and scroll to it.
                 c.pendingPrePosition = false
-                self.scrollToCenter(coordinator: c, index: idx, animated: true)
+                // Lyrics that just arrived, or an index that just became valid far down the song
+                // (LyricFever was opened mid-song), jump straight to the line: animating from the
+                // top would cascade every line up the screen.
+                let jumpsFar = lyricsChanged || (indexBecameValid && idx > 1)
+                self.scrollToCenter(coordinator: c, index: idx, animated: !jumpsFar)
             } else if c.pendingPrePosition, !self.lyrics.isEmpty {
                 // New song loaded, no lyric active yet.
                 // Consume the flag immediately so only THIS async fires the pre-position.
@@ -582,6 +586,9 @@ struct LyricsNSScrollView: NSViewRepresentable {
         for v in dv.lyricViews { v.removeFromSuperview() }
         dv.lyricViews = lyrics.map { _ in LyricCellView() }
         for v in dv.lyricViews { dv.addSubview(v) }
+        // The new cells have no frames yet; make sure a scroll computed before the next display
+        // pass sees them laid out, instead of reading every cell at y = 0.
+        dv.needsLayout = true
         refreshCells(coordinator: coordinator, animated: false)
     }
 
@@ -661,8 +668,9 @@ struct LyricsNSScrollView: NSViewRepresentable {
             sv.contentView.scroll(to: target)
             sv.reflectScrolledClipView(sv.contentView)
 
-            // Only stagger if there's meaningful movement.
-            guard abs(scrollDelta) > 1 else { return }
+            // Only stagger if there's meaningful movement, and not for a jump of more than a screen
+            // (scrubbing, skipping far, opening mid-song): the lines would fly across the pane.
+            guard abs(scrollDelta) > 1, abs(scrollDelta) <= visH else { return }
 
             let staggerDelay = 0.04                    // measured ~0.04s per line, lines below start later
 
