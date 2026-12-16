@@ -408,9 +408,19 @@ import MediaRemoteAdapter
             return
         }
         print("Calling refresh lyrics")
-        guard let finalLyrics = await self.fetch(for: currentlyPlaying, currentlyPlayingName, checkCoreDataFirst: false) else {
+        guard var finalLyrics = await self.fetch(for: currentlyPlaying, currentlyPlayingName, checkCoreDataFirst: false) else {
             print("Refresh Lyrics: Failed to run network fetch")
             return
+        }
+        // A refresh that finds nothing (e.g. Apple Music metadata no provider matches) must not wipe
+        // lyrics we already have: starting the refresh clears them from the screen, so put the saved
+        // ones back.
+        if finalLyrics.isEmpty,
+           self.currentlyPlaying == currentlyPlaying,
+           let savedLyrics = fetchFromCoreData(for: currentlyPlaying),
+           !savedLyrics.isEmpty {
+            print("Refresh Lyrics: network fetch found nothing, keeping the saved lyrics")
+            finalLyrics = savedLyrics
         }
         if finalLyrics.isEmpty {
             currentlyPlayingLyricsIndex = nil
