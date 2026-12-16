@@ -411,14 +411,15 @@ struct FullscreenView: View {
             }
             .animation(.easeInOut(duration: 0.25), value: viewmodel.canDisplayLyrics)
         }
-        // The window's titlebar is transparent, so the content runs under it like in full screen.
-        .ignoresSafeArea(.container, edges: .top)
         .overlay(alignment: .topTrailing) {
-            // Vertically centred on the window's traffic lights.
+            // Vertically centred on the window's traffic lights. The rest of the content stays
+            // below the titlebar (the safe area); only this overlay reaches up into it.
             #if os(macOS)
             glassToolbar
                 .padding(.top, max(0, viewmodel.windowControlsCenterY - 22))
                 .padding(.trailing, 20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .ignoresSafeArea(.container, edges: .top)
             #else
             glassToolbar
                 .padding(20)
