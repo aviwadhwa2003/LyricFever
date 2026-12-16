@@ -79,6 +79,12 @@ struct LyricFever: App {
                 }
                 print("Artwork Fetch Service:Fetching new artwork image for currentlyPlaying change")
                 let trackID = viewmodel.currentlyPlaying
+                // A local file's artwork comes from slow lookups (its own tags, then MusicBrainz), during
+                // which the previous track's cover would stay on screen. Clear it straight away.
+                if let trackID, trackID.count != 22 {
+                    viewmodel.artworkImage = nil
+                    viewmodel.fallbackArtworkTrackID = nil
+                }
                 let artwork = await fetchArtwork()
                 // A newer track may have started while this was loading
                 guard !Task.isCancelled else {
