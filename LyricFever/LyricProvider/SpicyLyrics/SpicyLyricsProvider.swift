@@ -3,19 +3,19 @@
 //  Lyric Fever
 //
 //  Spicy Lyrics (word-synced community lyrics, with other catalogues behind it) through its public
-//  developer API: https://developers.spicylyrics.org. Each user supplies their own API key;
-//  without one this provider does nothing.
+//  developer API: https://developers.spicylyrics.org.
+//
+//  DISABLED for now: this app doesn't have API access yet. Until a key is set in `apiKey` below,
+//  every fetch and search returns no results without making any network requests.
 //
 
 import Foundation
 
 class SpicyLyricsProvider: LyricProvider {
-    static let apiKeyDefaultsKey = "spicyLyricsApiKey"
     var providerName = "SpicyLyrics Lyric Provider"
 
-    private var apiKey: String {
-        (UserDefaults.standard.string(forKey: Self.apiKeyDefaultsKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    // TODO: set this once the app has been granted SpicyLyrics API access. While empty the provider is disabled.
+    private let apiKey = ""
 
     /// Nil when the API has nothing for this request (404).
     private func get<Body: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> Body? {

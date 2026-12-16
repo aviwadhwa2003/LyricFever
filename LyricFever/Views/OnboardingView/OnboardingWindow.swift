@@ -20,11 +20,6 @@ struct OnboardingWindow: View {
                 .tabItem {
                     Label("Main Settings", systemImage: "person.crop.circle")
                 }
-            SpicyLyricsSettingsView()
-                .padding(.horizontal, 100)
-                .tabItem {
-                    Label("SpicyLyrics", systemImage: "music.note")
-                }
             KaraokeSettingsView()
                 .padding(.horizontal, 100)
                  .tabItem {
