@@ -147,12 +147,23 @@ import MediaRemoteAdapter
 
     var displayKaraoke: Bool {
         get {
-            showLyrics && isPlaying && userDefaultStorage.karaoke && !karaokeModeHovering && (currentlyPlayingLyricsIndex != nil)
+            let hiddenByFullscreen = fullscreen && fullscreenOnActiveSpace && karaokeScreen != nil && karaokeScreen == fullscreenScreen
+            return showLyrics && isPlaying && userDefaultStorage.karaoke && !karaokeModeHovering && (currentlyPlayingLyricsIndex != nil) && !hiddenByFullscreen
         }
         set {
             
         }
     }
+    // Which screen the karaoke panel and fullscreen window currently sit on, kept in sync by
+    // FloatingPanel and the fullscreen Window's NSWindow.didChangeScreenNotification observers,
+    // so displayKaraoke can hide karaoke mode only when both share a monitor. fullscreenOnActiveSpace
+    // also has to be tracked separately: a fullscreen window keeps its NSScreen even when the user
+    // swipes to a different (non-fullscreen) Space on that same monitor, so screen equality alone
+    // would keep karaoke hidden after swiping away from the fullscreen Space.
+    var karaokeScreen: NSScreen?
+    var fullscreenScreen: NSScreen?
+    var fullscreenOnActiveSpace: Bool = false
+    var fullscreenObserverTokens: [NSObjectProtocol] = []
     var displayFullscreen: Bool {
         get {
             fullscreen
