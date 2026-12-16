@@ -268,13 +268,17 @@ import MediaRemoteAdapter
     var spotifyLyricProvider = SpotifyLyricProvider()
     var lRCLyricProvider = LRCLIBLyricProvider()
     var netEaseLyricProvider = NetEaseLyricProvider()
+    var kugouLyricProvider = KugouLyricProvider()
+    var qqMusicLyricProvider = QQMusicLyricProvider()
+    var spicyLyricsProvider = SpicyLyricsProvider()
+    var petitLyricsProvider = PetitLyricsProvider()
     #if os(macOS)
     var localFileUploadProvider = LocalFileUploadProvider()
     #endif
-    @ObservationIgnored lazy var allNetworkLyricProviders: [LyricProvider] = [spotifyLyricProvider, lRCLyricProvider, netEaseLyricProvider]
+    @ObservationIgnored lazy var allNetworkLyricProviders: [LyricProvider] = [spotifyLyricProvider, spicyLyricsProvider, lRCLyricProvider, netEaseLyricProvider, kugouLyricProvider, qqMusicLyricProvider, petitLyricsProvider]
     
     // custom order because LRCLIB is tweaking for the time being
-    @ObservationIgnored lazy var allNetworkLyricProvidersForSearch: [LyricProvider] = [spotifyLyricProvider, netEaseLyricProvider, lRCLyricProvider]
+    @ObservationIgnored lazy var allNetworkLyricProvidersForSearch: [LyricProvider] = [spotifyLyricProvider, spicyLyricsProvider, netEaseLyricProvider, lRCLyricProvider, kugouLyricProvider, qqMusicLyricProvider, petitLyricsProvider]
     
     var isFirstFetch = true
     

@@ -86,6 +86,7 @@ Please open a GitHub issue request to translate to more languages. Thank you ver
 - [jayasme](https://github.com/jayasme/) for the [LRC Lyric Parser](https://github.com/jayasme/SpotlightLyrics) I used as a base
 - MusicBrainz & the CoverArtArchive projects for their MBID and Cover Art APIs (used for non-spotify / local files)
 - LyricsX/MxIris for their Spotify TOTP fix and NetEase lyric provider. `NetEaseEapiClient.swift` is adapted from [LyricsKit](https://github.com/MxIris-LyricsX-Project/LyricsKit) and remains under the [MPL-2.0](https://mozilla.org/MPL/2.0/); the rest of the project is MIT.
+- [jkbhuan/qrc2lrc](https://github.com/jkbhuan/qrc2lrc) (MIT) for the QQMusic QRC decryption algorithm, which in turn credits WXRIW/QQMusicDecoder and L-1124/QQMusicApi. Kugou and QQMusic provider files adapted from LyricsKit are likewise under the MPL-2.0.
 - [Mecab-Swift](https://github.com/shinjukunian/Mecab-Swift) by [shinjukunian](https://github.com/shinjukunian) for the excellent Japanese Romanization 
 - Christian Selig for his efficient image color averaging technique
 - Various StackOverflow snippets
