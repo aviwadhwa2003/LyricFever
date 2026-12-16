@@ -19,7 +19,7 @@ struct ApiView: View {
     @State var loggedIn = false
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            StepView(title: "Please log into Spotify", description: "I download lyrics from Spotify (and use LRCLIB and NetEase as backups)")
+            StepView(title: "Please log into Spotify", description: "I download lyrics from Spotify (and use LRCLIB, NetEase, Kugou, and QQMusic as backups)")
             
             Picker("", selection: $loginMethod) {
                 Text("Spotify Login").tag(true)
