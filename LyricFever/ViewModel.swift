@@ -413,9 +413,19 @@ import MediaRemoteAdapter
             return NetworkFetchReturn(lyrics: [], colorData: nil)
         }
         for networkLyricProvider in allNetworkLyricProviders {
+            // The fetch can be cancelled mid-search (e.g. the song or album was just marked instrumental)
+            if Task.isCancelled {
+                print("FetchAllNetworkLyrics: cancelled, stopping before \(networkLyricProvider.providerName)")
+                return NetworkFetchReturn(lyrics: [], colorData: nil)
+            }
             do {
                 print("FetchAllNetworkLyrics: fetching from \(networkLyricProvider.providerName)")
                 let lyrics = try await networkLyricProvider.fetchNetworkLyrics(trackName: currentlyPlayingName, trackID: currentlyPlaying, currentlyPlayingArtist: currentlyPlayingArtist, currentAlbumName: currentAlbumName)
+                // Don't save lyrics for a search that was cancelled while the provider was answering
+                if Task.isCancelled {
+                    print("FetchAllNetworkLyrics: cancelled, discarding the result from \(networkLyricProvider.providerName)")
+                    return NetworkFetchReturn(lyrics: [], colorData: nil)
+                }
                 if !lyrics.lyrics.isEmpty {
                     amplitude.track(eventType: "\(networkLyricProvider.providerName) Fetch")
                     print("FetchAllNetworkLyrics: returning lyrics from \(networkLyricProvider.providerName)")
@@ -438,6 +448,10 @@ import MediaRemoteAdapter
                 print("FetchAllNetworkLyrics: \(networkLyricProvider.providerName) track is a local file; running no-lyrics color/artwork fallback")
                 handleSpotifyNoLyricsFallback()
             } catch {
+                // A cancelled request throws too; that's not a provider failure worth listing
+                if Task.isCancelled {
+                    return NetworkFetchReturn(lyrics: [], colorData: nil)
+                }
                 print("Caught exception on \(networkLyricProvider.providerName): \(error)")
                 networkFetchErrors.append("\(networkLyricProvider.providerName): \(error.localizedDescription)")
             }
@@ -1010,11 +1024,17 @@ import MediaRemoteAdapter
             }
             return lyrics
         } else {
+            // Automatic fetches skip instrumental albums; a manual refresh (checkCoreDataFirst == false) still goes out
+            if checkCoreDataFirst, isCurrentAlbumInstrumental {
+                print("ViewModel FetchLyrics: album is marked instrumental, skipping network fetch for \(trackName)")
+                return []
+            }
             print("ViewModel FetchLyrics: no lyrics from core data, going to download from internet \(trackID) \(trackName)")
             print("ViewModel FetchLyrics: isFetching set to true")
             isFetching = true
             
             var networkLyrics: NetworkFetchReturn = await fetchAllNetworkLyrics()
+            try Task.checkCancellation()
             
             // verify non-stale trackID
             if initiatingTrackID != self.currentlyPlaying {
@@ -1059,14 +1079,78 @@ import MediaRemoteAdapter
             object?.lyricsTimestamps.removeAll()
             object?.lyricsWords.removeAll()
             try coreDataContainer.viewContext.save()
-            currentlyPlayingLyricsIndex = nil
-            currentlyPlayingLyrics = []
-            translatedLyric = []
-            romanizedLyrics = []
-            chineseConversionLyrics = []
-            lyricsIsEmptyPostLoad = true
+            clearDisplayedLyrics()
         } catch {
             print("Error deleting data: \(error)")
+        }
+    }
+
+    private func clearDisplayedLyrics() {
+        currentlyPlayingLyricsIndex = nil
+        currentlyPlayingLyrics = []
+        translatedLyric = []
+        romanizedLyrics = []
+        chineseConversionLyrics = []
+        lyricsIsEmptyPostLoad = true
+    }
+
+    // MARK: Instrumental tracks
+
+    // An instrumental song is saved the way a deleted one is (a saved song with no lyric lines), so
+    // it's found in Core Data and no provider is ever asked for it. Unlike deleteLyric, this creates
+    // the saved song when none exists yet (e.g. lyrics were never found).
+    func markCurrentSongInstrumental() {
+        guard let trackID = currentlyPlaying, let trackName = currentlyPlayingName else { return }
+        // Stop any lyric search that's still running for this song, right now
+        currentFetchTask?.cancel()
+        isFetching = false
+        do {
+            let fetchRequest: NSFetchRequest<SongObject> = SongObject.fetchRequest()
+            fetchRequest.predicate = NSPredicate(format: "id == %@", trackID)
+            if let object = try coreDataContainer.viewContext.fetch(fetchRequest).first {
+                object.lyricsTimestamps.removeAll()
+                object.lyricsWords.removeAll()
+            } else {
+                let _ = SongObject(from: [], with: coreDataContainer.viewContext, trackID: trackID, trackName: trackName)
+            }
+            try coreDataContainer.viewContext.save()
+            print("Instrumental: marked \(trackName) (\(trackID)) as instrumental")
+            clearDisplayedLyrics()
+        } catch {
+            print("Error marking song as instrumental: \(error)")
+        }
+    }
+
+    // Albums marked instrumental, as "artist|album" (lowercased). Songs on them skip every lyric
+    // provider unless the user explicitly refreshes. Kept in UserDefaults rather than Core Data so
+    // it needs no model change.
+    var instrumentalAlbums: [String] = UserDefaults.standard.stringArray(forKey: "instrumentalAlbums") ?? [] {
+        didSet {
+            UserDefaults.standard.set(instrumentalAlbums, forKey: "instrumentalAlbums")
+        }
+    }
+
+    var currentAlbumInstrumentalKey: String? {
+        guard let artist = currentlyPlayingArtist, let album = currentAlbumName, !artist.isEmpty, !album.isEmpty else {
+            return nil
+        }
+        return "\(artist.lowercased())|\(album.lowercased())"
+    }
+
+    var isCurrentAlbumInstrumental: Bool {
+        guard let key = currentAlbumInstrumentalKey else { return false }
+        return instrumentalAlbums.contains(key)
+    }
+
+    func setCurrentAlbumInstrumental(_ isInstrumental: Bool) {
+        guard let key = currentAlbumInstrumentalKey else { return }
+        if isInstrumental {
+            if !instrumentalAlbums.contains(key) {
+                instrumentalAlbums.append(key)
+            }
+            markCurrentSongInstrumental()
+        } else {
+            instrumentalAlbums.removeAll { $0 == key }
         }
     }
     
