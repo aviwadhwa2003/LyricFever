@@ -198,11 +198,37 @@ struct LyricFever: App {
                         if window?.styleMask.rawValue != 49167 {
                             window?.toggleFullScreen(true)
                         }
+                        viewmodel.fullscreenScreen = window?.screen
+                        viewmodel.fullscreenOnActiveSpace = window?.occlusionState.contains(.visible) ?? false
+                        for token in viewmodel.fullscreenObserverTokens {
+                            NotificationCenter.default.removeObserver(token)
+                        }
+                        viewmodel.fullscreenObserverTokens = [
+                            NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { _ in
+                                Task { @MainActor in
+                                    viewmodel.fullscreenScreen = window?.screen
+                                }
+                            },
+                            // occlusionState is the compositor's own live visibility signal, so it tracks a
+                            // Space-switch gesture as it actually lands instead of racing isOnActiveSpace,
+                            // which briefly read stale when checked from activeSpaceDidChangeNotification.
+                            NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { _ in
+                                Task { @MainActor in
+                                    viewmodel.fullscreenOnActiveSpace = window?.occlusionState.contains(.visible) ?? false
+                                }
+                            }
+                        ]
                     }
                 }
                 .onDisappear {
                     NSApp.setActivationPolicy(.accessory)
                     viewmodel.fullscreen = false
+                    viewmodel.fullscreenScreen = nil
+                    viewmodel.fullscreenOnActiveSpace = false
+                    for token in viewmodel.fullscreenObserverTokens {
+                        NotificationCenter.default.removeObserver(token)
+                    }
+                    viewmodel.fullscreenObserverTokens = []
                 }
         }
         .defaultSize(width: NSScreen.mainWidth, height: NSScreen.mainHeight)
