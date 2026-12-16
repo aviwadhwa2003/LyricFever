@@ -180,6 +180,8 @@ import MediaRemoteAdapter
     var karaokeScreen: NSScreen?
     var fullscreenScreen: NSScreen?
     var fullscreenOnActiveSpace: Bool = false
+    /// Vertical centre of the fullscreen window's traffic lights, measured from the window's top.
+    var windowControlsCenterY: CGFloat = 14
     @ObservationIgnored var fullscreenObserverTokens: [NSObjectProtocol] = []
     var displayFullscreen: Bool {
         get {
