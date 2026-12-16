@@ -26,6 +26,7 @@ class QQMusicLyricProvider: LyricProvider {
     init() {
         let config = URLSessionConfiguration.default
         config.httpAdditionalHeaders = ["User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15"]
+        config.applyLyricProviderTimeouts()
         session = URLSession(configuration: config)
     }
 

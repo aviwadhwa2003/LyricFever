@@ -63,6 +63,7 @@ class SpotifyLyricProvider: LyricProvider {
     init() {
         // Set user agents for Spotify and LRCLIB
         fakeSpotifyUserAgentconfig.httpAdditionalHeaders = ["User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_6_1) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15"]
+        fakeSpotifyUserAgentconfig.applyLyricProviderTimeouts()
         fakeSpotifyUserAgentSession = URLSession(configuration: fakeSpotifyUserAgentconfig)
     }
     
@@ -72,7 +73,7 @@ class SpotifyLyricProvider: LyricProvider {
             guard let url = URL(string: "https://iloveyoulyricfever.github.io/myloveisasecret/mylove.json") else {
                 throw URLError(.badURL)
             }
-            let (data, _) = try await URLSession.shared.data(from: url)
+            let (data, _) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: lyricProviderRequestTimeout))
             let firstSecret = try JSONDecoder().decode(SecretVersion.self, from: data)
 //            guard let firstSecret = secretVersions else {
 //                throw NSError(domain: "SpotifyLyricProvider", code: 1, userInfo: [NSLocalizedDescriptionKey: "No secret found"])
