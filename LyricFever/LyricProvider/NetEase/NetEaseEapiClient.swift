@@ -8,6 +8,12 @@
 //  (https://github.com/MxIris-LyricsX-Project/LyricsKit), adapted to this codebase's plain
 //  URLSession networking instead of LyricsKit's own HTTPClient/Endpoint abstractions.
 //
+//  This file is a modified version of a file from LyricsKit and, unlike the rest of
+//  this project, is licensed under the Mozilla Public License, v. 2.0. This Source Code
+//  Form is subject to the terms of the MPL: if a copy of the MPL was not distributed with
+//  this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//  Original source: https://github.com/MxIris-LyricsX-Project/LyricsKit
+//
 
 import Foundation
 import CryptoSwift
