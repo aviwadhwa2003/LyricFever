@@ -2,7 +2,8 @@
 //  ArtworkBackgroundShader.metal
 //  Lyric Fever
 //
-//  Rotating, warped copies of the album art.
+//  Rotating copies of the album art, graded for punch, blurred, then drawn through a
+//  slowly flowing mesh so the colour fields bend into long curves.
 //
 
 #include <metal_stdlib>
@@ -41,43 +42,56 @@ fragment half4 artworkSpriteFragment(ArtworkVertexOut in [[stage_in]],
                                      texture2d<half> current [[texture(1)]]) {
     constexpr sampler smp(filter::linear, address::clamp_to_edge);
     half3 color = mix(previous.sample(smp, in.uv).rgb, current.sample(smp, in.uv).rgb, half(s.mixAmount));
+    // Grade in gamma space, darken first and then saturate hard (Apple Music's order), into a
+    // half-float target that keeps the out-of-range values until the final pass.
+    color *= 0.58h;
+    half luma = dot(color, half3(0.2126h, 0.7152h, 0.0722h));
+    color = mix(half3(luma), color, 2.4h);
     // soft circular edge, so overlapping copies don't show hard corners
     float edge = 1.0 - smoothstep(0.65, 1.0, length(in.uv * 2.0 - 1.0));
     return half4(color, half(edge * s.alpha));
 }
 
-vertex ArtworkVertexOut artworkQuadVertex(uint vid [[vertex_id]]) {
-    float2 uv = float2((vid << 1) & 2, vid & 2);
+// A grid drawn as plain triangles, its vertices pushed around by a slow flow field. The
+// texture coordinate stays on the grid, so the image is stretched and folded into curves.
+vertex ArtworkVertexOut artworkMeshVertex(uint vid [[vertex_id]],
+                                          constant float &time [[buffer(0)]]) {
+    constexpr uint n = 48;
+    const uint2 corners[6] = { uint2(0, 0), uint2(1, 0), uint2(0, 1), uint2(1, 0), uint2(1, 1), uint2(0, 1) };
+    uint cell = vid / 6;
+    uint2 offset = corners[vid % 6];
+    float2 g = float2(float(cell % n + offset.x), float(cell / n + offset.y)) / float(n);
+    float2 p = g * 2.0 - 1.0;
+    float t = time;
+    // swirl the middle, more strongly near the centre
+    float swirl = 1.2 * exp(-dot(p, p) * 1.5) * sin(t * 0.13 + 0.6);
+    float c = cos(swirl), sn = sin(swirl);
+    p = float2(c * p.x - sn * p.y, sn * p.x + c * p.y);
+    // long, slow waves that feed into each other
+    float2 d = float2(sin(p.y * 2.6 + t * 0.17 + sin(p.x * 1.9 - t * 0.11) * 1.4),
+                      cos(p.x * 2.2 - t * 0.14 + sin(p.y * 1.7 + t * 0.09) * 1.2));
+    // the grid is drawn larger than the screen so the edges never pull into view
+    p = p * 1.6 + 0.26 * d;
     ArtworkVertexOut out;
-    out.position = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
-    out.uv = uv;
+    out.position = float4(p, 0, 1);
+    out.uv = float2(g.x, 1.0 - g.y);
     return out;
-}
-
-fragment half4 artworkWarpFragment(ArtworkVertexOut in [[stage_in]],
-                                   constant float &time [[buffer(0)]],
-                                   texture2d<half> source [[texture(0)]]) {
-    constexpr sampler smp(filter::linear, address::mirrored_repeat);
-    float2 uv = in.uv;
-    // twist around the middle
-    float2 d = uv - 0.5;
-    float falloff = max(0.0, 1.0 - length(d) / 0.75);
-    float a = falloff * falloff * (2.2 + 0.6 * sin(time * 0.11));
-    float c = cos(a), n = sin(a);
-    uv = float2(c * d.x - n * d.y, n * d.x + c * d.y) + 0.5;
-    // slow liquid wobble
-    uv += 0.07 * float2(sin(uv.y * 5.1 + time * 0.23), cos(uv.x * 4.3 - time * 0.19));
-    return source.sample(smp, uv);
 }
 
 fragment half4 artworkFinalFragment(ArtworkVertexOut in [[stage_in]],
                                     texture2d<half> source [[texture(0)]]) {
     constexpr sampler smp(filter::linear, address::clamp_to_edge);
     half3 color = source.sample(smp, in.uv).rgb;
+    // blurring averages the colours back towards grey, so push them out again
+    half blurredLuma = dot(color, half3(0.2126h, 0.7152h, 0.0722h));
+    color = mix(half3(blurredLuma), color, 1.55h);
+    color = (color - 0.4h) * 1.1h + 0.4h;
+    // a floor, so the darkest parts never go black
+    color = mix(color, half3(1.0h), 0.06h);
+    color = saturate(color);
+    // keep white lyrics readable over bright art
     half luma = dot(color, half3(0.2126h, 0.7152h, 0.0722h));
-    color = saturate(mix(half3(luma), color, 1.7h));
-    // darken, more so for bright art, to keep white lyrics readable
-    color *= mix(0.78h, 0.5h, saturate(luma * 1.4h));
+    color *= mix(1.0h, 0.78h, saturate((luma - 0.4h) * 2.0h));
     // dither against banding
     float grain = fract(52.9829189 * fract(dot(in.position.xy, float2(0.06711056, 0.00583715))));
     color += half((grain - 0.5) / 255.0);

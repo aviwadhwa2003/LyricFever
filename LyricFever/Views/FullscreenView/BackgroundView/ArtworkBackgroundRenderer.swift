@@ -8,8 +8,8 @@ import AppKit
 import MetalKit
 import MetalPerformanceShaders
 
-/// Draws rotating copies of the album art, warps and blurs them at low resolution,
-/// then upscales. Only the last pass runs at the output size.
+/// Draws rotating copies of the album art, grades and blurs them at low resolution, then
+/// draws the result through a flowing mesh. Only the last pass runs at the output size.
 final class ArtworkBackgroundRenderer {
     /// Mirrors `ArtworkSprite` in the shader.
     private struct Sprite {
@@ -27,9 +27,9 @@ final class ArtworkBackgroundRenderer {
 
     let device: MTLDevice
     private let queue: MTLCommandQueue
-    private let spritePipeline, warpPipeline, finalPipeline: MTLRenderPipelineState
+    private let spritePipeline, finalPipeline: MTLRenderPipelineState
     private let blur: MPSImageGaussianBlur
-    private var composed, warped, blurred: MTLTexture?
+    private var composed, blurred: MTLTexture?
     private var previousArtwork, currentArtwork: MTLTexture?
     private var crossfade: Float = 1
     private var time: Float = 0
@@ -52,15 +52,13 @@ final class ArtworkBackgroundRenderer {
             }
             return try? device.makeRenderPipelineState(descriptor: descriptor)
         }
-        guard let sprite = pipeline("artworkSpriteVertex", "artworkSpriteFragment", .bgra8Unorm, blending: true),
-              let warp = pipeline("artworkQuadVertex", "artworkWarpFragment", .bgra8Unorm),
-              let final = pipeline("artworkQuadVertex", "artworkFinalFragment", outputFormat) else { return nil }
+        guard let sprite = pipeline("artworkSpriteVertex", "artworkSpriteFragment", .rgba16Float, blending: true),
+              let final = pipeline("artworkMeshVertex", "artworkFinalFragment", outputFormat) else { return nil }
         self.device = device
         self.queue = queue
         spritePipeline = sprite
-        warpPipeline = warp
         finalPipeline = final
-        blur = MPSImageGaussianBlur(device: device, sigma: 18)
+        blur = MPSImageGaussianBlur(device: device, sigma: 20)
         blur.edgeMode = .clamp
     }
 
@@ -95,11 +93,10 @@ final class ArtworkBackgroundRenderer {
         let width = aspect >= 1 ? long : max(1, Int(Float(long) * aspect))
         let height = aspect >= 1 ? max(1, Int(Float(long) / aspect)) : long
         if composed?.width == width, composed?.height == height { return }
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead, .shaderWrite]
         descriptor.storageMode = .private
         composed = device.makeTexture(descriptor: descriptor)
-        warped = device.makeTexture(descriptor: descriptor)
         blurred = device.makeTexture(descriptor: descriptor)
     }
 
@@ -121,15 +118,15 @@ final class ArtworkBackgroundRenderer {
         crossfade = min(1, crossfade + delta / Self.crossfadeDuration)
         let aspect = Float(output.width) / Float(max(1, output.height))
         resizeTargets(aspect: aspect)
-        guard let composed, let warped, let blurred, let currentArtwork,
+        guard let composed, let blurred, let currentArtwork,
               let buffer = queue.makeCommandBuffer() else { return nil }
 
         // (center, size, radians per second, alpha, orbit radius)
         let layout: [(SIMD2<Float>, Float, Float, Float, Float)] = [
-            ([ 0.0,  0.0], 1.60,  0.045, 1.0, 0.00),
-            ([-0.5,  0.4], 1.00, -0.080, 1.0, 0.18),
-            ([ 0.6, -0.3], 0.85,  0.110, 1.0, 0.25),
-            ([ 0.2,  0.1], 0.55, -0.150, 0.9, 0.55),
+            ([ 0.0,  0.0], 1.60,  0.026, 1.0, 0.00),
+            ([-0.5,  0.4], 1.00, -0.045, 1.0, 0.18),
+            ([ 0.6, -0.3], 0.85,  0.035, 1.0, 0.25),
+            ([ 0.2,  0.1], 0.55, -0.060, 0.9, 0.55),
         ]
         pass(buffer, into: composed) { encoder in
             encoder.setRenderPipelineState(spritePipeline)
@@ -150,18 +147,13 @@ final class ArtworkBackgroundRenderer {
                 encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             }
         }
-        pass(buffer, into: warped) { encoder in
-            var time = time
-            encoder.setRenderPipelineState(warpPipeline)
-            encoder.setFragmentBytes(&time, length: MemoryLayout<Float>.stride, index: 0)
-            encoder.setFragmentTexture(composed, index: 0)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        }
-        blur.encode(commandBuffer: buffer, sourceTexture: warped, destinationTexture: blurred)
+        blur.encode(commandBuffer: buffer, sourceTexture: composed, destinationTexture: blurred)
         pass(buffer, into: output) { encoder in
             encoder.setRenderPipelineState(finalPipeline)
+            var time = time
+            encoder.setVertexBytes(&time, length: MemoryLayout<Float>.stride, index: 0)
             encoder.setFragmentTexture(blurred, index: 0)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 48 * 48 * 6)
         }
         if let drawable { buffer.present(drawable) }
         buffer.commit()
