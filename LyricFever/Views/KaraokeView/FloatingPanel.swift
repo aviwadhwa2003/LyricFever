@@ -151,7 +151,6 @@ class FloatingPanel<Content: View>: NSPanel {
     override func center() {
         let rect = self.screen?.frame
         self.setFrameOrigin(NSPoint(x: (rect!.width - self.frame.width)/2, y: (rect!.height - self.frame.height)/5))
-        syncScreenToViewModel()
     }
 
     override func sendEvent(_ event: NSEvent) {

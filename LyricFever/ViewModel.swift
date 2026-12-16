@@ -163,7 +163,7 @@ import MediaRemoteAdapter
     var karaokeScreen: NSScreen?
     var fullscreenScreen: NSScreen?
     var fullscreenOnActiveSpace: Bool = false
-    var fullscreenObserverTokens: [NSObjectProtocol] = []
+    @ObservationIgnored var fullscreenObserverTokens: [NSObjectProtocol] = []
     var displayFullscreen: Bool {
         get {
             fullscreen
