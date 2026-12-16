@@ -93,6 +93,52 @@ private func wordRect(for range: Range<Int>, in text: String, font: NSFont, widt
     return NSRect(x: glyphBounds.minX, y: lineRect.minY, width: glyphBounds.width, height: lineRect.height)
 }
 
+/// [word-sync] A word too long for the space left on its row (typical for CJK, which wraps
+/// between characters) breaks across two or more rows. One overlay can't cover that: its rect
+/// is the union of both rows, so it was drawn at the left edge of the first row, on top of the
+/// line's first words. Splits such a span into one piece per row, sharing the word's time
+/// by character count so the sweep carries on from the end of one row to the start of the next.
+private func splitAcrossRows(_ span: LyricWordHighlight.WordSpan, in text: String, font: NSFont,
+                             width: CGFloat, alignment: NSTextAlignment) -> [LyricWordHighlight.WordSpan] {
+    guard width > 0,
+          let lowerIdx = text.index(text.startIndex, offsetBy: span.charRange.lowerBound, limitedBy: text.endIndex),
+          let upperIdx = text.index(text.startIndex, offsetBy: span.charRange.upperBound, limitedBy: text.endIndex),
+          lowerIdx < upperIdx
+    else { return [span] }
+
+    let (_storage, layoutManager, container) = makeTextLayout(text, font: font, width: width, alignment: alignment)
+    _ = _storage
+    let nsRange = NSRange(lowerIdx..<upperIdx, in: text)
+    let glyphRange = layoutManager.glyphRange(forCharacterRange: nsRange, actualCharacterRange: nil)
+    guard glyphRange.length > 0 else { return [span] }
+
+    var pieces: [NSRange] = []     // character ranges (UTF-16) of each row's part of the word
+    layoutManager.enumerateLineFragments(forGlyphRange: glyphRange) { _, _, _, lineGlyphs, _ in
+        let part = NSIntersectionRange(lineGlyphs, glyphRange)
+        guard part.length > 0 else { return }
+        let chars = layoutManager.characterRange(forGlyphRange: part, actualGlyphRange: nil)
+        pieces.append(NSIntersectionRange(chars, nsRange))
+    }
+    guard pieces.count > 1 else { return [span] }
+
+    let total = Double(pieces.reduce(0) { $0 + $1.length })
+    var elapsed = 0.0
+    var result: [LyricWordHighlight.WordSpan] = []
+    var charCursor = span.charRange.lowerBound
+    for piece in pieces {
+        guard let r = Range(piece, in: text) else { return [span] }
+        let count = text.distance(from: r.lowerBound, to: r.upperBound)
+        let share = Double(piece.length) / total
+        result.append(LyricWordHighlight.WordSpan(text: String(text[r]),
+                                                  charRange: charCursor..<(charCursor + count),
+                                                  startTimeMS: span.startTimeMS + elapsed * span.durationMS,
+                                                  durationMS: share * span.durationMS))
+        elapsed += share
+        charCursor += count
+    }
+    return result
+}
+
 /// Total height for one lyric cell at the given cell width.
 private func rowHeight(primary: String, translation: String?,
                         annotation: String? = nil, cellWidth: CGFloat) -> CGFloat {
@@ -261,7 +307,10 @@ class LyricCellView: NSView {
         let nowMediaTime = CACurrentMediaTime()
         frozenAtSongMS = isPlaying ? nil : nowSongMS
 
-        for span in wordHighlight.wordSpans {
+        let spans = wordHighlight.wordSpans.flatMap {
+            splitAcrossRows($0, in: wordHighlight.displayedText, font: font, width: textW, alignment: label.alignment)
+        }
+        for span in spans {
             guard let rect = wordRect(for: span.charRange, in: wordHighlight.displayedText, font: font,
                                       width: textW, alignment: label.alignment)
             else { continue }   // only a genuinely empty/invalid range at this point
