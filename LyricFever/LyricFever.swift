@@ -47,7 +47,15 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
             print("FullscreenWindow: fullScreenPrimary=\(window.collectionBehavior.contains(.fullScreenPrimary)), resizable=\(window.styleMask.contains(.resizable)), zoom enabled=\(window.standardWindowButton(.zoomButton)?.isEnabled ?? false), min size=\(window.minSize), max size=\(window.maxSize)")
             // SwiftUI can rewrite the window's behaviour after the first attach, so re-assert it
             // whenever the window becomes key, and re-measure the traffic lights after layout.
-            observers = [NSWindow.didBecomeKeyNotification, NSWindow.didResizeNotification]
+            // The very first click on the green button must already enter full screen, so the
+            // opt-in is re-checked on every update cycle until/unless something clears it.
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let window else { return }
+                    self.ensureFullScreenCapable(window)
+                }
+            })
+            observers += [NSWindow.didBecomeKeyNotification, NSWindow.didResizeNotification]
                 .map { name in
                     NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
                         MainActor.assumeIsolated {
@@ -79,9 +87,14 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
             }
         }
 
-        private func apply(to window: NSWindow) {
+        private func ensureFullScreenCapable(_ window: NSWindow) {
+            guard !window.collectionBehavior.contains(.fullScreenPrimary) || window.collectionBehavior.contains(.fullScreenNone) else { return }
             window.collectionBehavior.insert(.fullScreenPrimary)
             window.collectionBehavior.remove(.fullScreenNone)
+        }
+
+        private func apply(to window: NSWindow) {
+            ensureFullScreenCapable(window)
             window.styleMask.formUnion([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
