@@ -347,6 +347,12 @@ struct LyricFever: App {
                         let window = NSApp.windows.first {$0.identifier?.rawValue == "fullscreen"}
                         viewmodel.fullscreenScreen = window?.screen
                         viewmodel.fullscreenOnActiveSpace = window?.occlusionState.contains(.visible) ?? false
+                        // Focused = the fullscreen window, or one of its own popovers/sheets, is the key window.
+                        let isFocused: () -> Bool = {
+                            guard let window, let key = NSApp.keyWindow else { return false }
+                            return key === window || key.parent === window || key.sheetParent === window
+                        }
+                        viewmodel.fullscreenIsFocused = isFocused()
                         for token in viewmodel.fullscreenObserverTokens {
                             NotificationCenter.default.removeObserver(token)
                         }
@@ -355,6 +361,14 @@ struct LyricFever: App {
                                 Task { @MainActor in
                                     viewmodel.fullscreenScreen = window?.screen
                                 }
+                            },
+                            // Any window changing key status: re-read once the hand-over (e.g. window to its
+                            // popover) has finished, so it doesn't read as a gap in between.
+                            NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { _ in
+                                Task { @MainActor in viewmodel.fullscreenIsFocused = isFocused() }
+                            },
+                            NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { _ in
+                                Task { @MainActor in viewmodel.fullscreenIsFocused = isFocused() }
                             },
                             // occlusionState is the compositor's own live visibility signal, so it tracks a
                             // Space-switch gesture as it actually lands instead of racing isOnActiveSpace,
@@ -372,6 +386,7 @@ struct LyricFever: App {
                     viewmodel.fullscreen = false
                     viewmodel.fullscreenScreen = nil
                     viewmodel.fullscreenOnActiveSpace = false
+                    viewmodel.fullscreenIsFocused = false
                     for token in viewmodel.fullscreenObserverTokens {
                         NotificationCenter.default.removeObserver(token)
                     }

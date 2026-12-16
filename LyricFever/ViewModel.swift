@@ -161,7 +161,10 @@ import MediaRemoteAdapter
 
     var displayKaraoke: Bool {
         get {
-            let hiddenByFullscreen = fullscreen && fullscreenOnActiveSpace && karaokeScreen != nil && karaokeScreen == fullscreenScreen
+            // Hidden only while the fullscreen window is the one being used: focused (key), on the
+            // current Space, and on the same monitor as the panel. Visible but unfocused (another
+            // app in front), karaoke mode stays up.
+            let hiddenByFullscreen = fullscreen && fullscreenOnActiveSpace && fullscreenIsFocused && karaokeScreen != nil && karaokeScreen == fullscreenScreen
             return showLyrics && isPlaying && userDefaultStorage.karaoke && !karaokeModeHovering && (currentlyPlayingLyricsIndex != nil) && !hiddenByFullscreen
         }
         set {
@@ -177,6 +180,8 @@ import MediaRemoteAdapter
     var karaokeScreen: NSScreen?
     var fullscreenScreen: NSScreen?
     var fullscreenOnActiveSpace: Bool = false
+    /// Whether the fullscreen window is the key window (kept in sync by its did-become/resign-key observers).
+    var fullscreenIsFocused: Bool = false
     /// Vertical centre of the fullscreen window's traffic lights, measured from the window's top.
     var windowControlsCenterY: CGFloat = 14
     @ObservationIgnored var fullscreenObserverTokens: [NSObjectProtocol] = []
