@@ -15,15 +15,8 @@ import Translation
 struct FullscreenView: View {
     @Environment(ViewModel.self) var viewmodel
 
-    // View
-    @State var gradient = [Color(red: 33/255, green: 69/255, blue: 152/255),Color(red: 218/255, green: 62/255, blue: 136/255)]
-
     // Button State
     @State var currentHover = HoverOptions.none
-    @State var timer = Timer
-            .publish(every: BackgroundView.animationDuration, on: .main, in: .common)
-            .autoconnect()
-    @State var points: ColorSpots = .init()
     @State var showSettingsPopover = false
     @State var volumeBeforeMute = 50
     @State var supportedLanguages: [Locale.Language] = []
@@ -216,7 +209,6 @@ struct FullscreenView: View {
                 @Bindable var viewmodel = viewmodel
                 VStack(spacing: 7) {
                     Toggle("Blur surrounding lyrics", isOn: $viewmodel.userDefaultStorage.blurFullscreen)
-                    Toggle("Artwork background", isOn: $viewmodel.userDefaultStorage.artworkBackground)
                 }
                 .padding(10)
             }
@@ -430,14 +422,8 @@ struct FullscreenView: View {
         }
         .background {
             #if os(macOS)
-            if viewmodel.userDefaultStorage.artworkBackground {
-                ArtworkBackgroundView(artwork: viewmodel.artworkImage, isPlaying: viewmodel.isPlaying)
-                    .ignoresSafeArea()
-            } else {
-                BackgroundView(colors: $gradient, timer: $timer, points: $points)
-            }
-            #else
-            BackgroundView(colors: $gradient, timer: $timer, points: $points)
+            ArtworkBackgroundView(artwork: viewmodel.artworkImage, isPlaying: viewmodel.isPlaying)
+                .ignoresSafeArea()
             #endif
         }
         .onAppear {
@@ -448,37 +434,5 @@ struct FullscreenView: View {
                 print("Error configuring tips: \(error)")
             }
         }
-        .task(id: viewmodel.artworkImage) {
-            print("NEW ARTWORK")
-            if let artworkImage = viewmodel.artworkImage, let dominantColors = try? artworkImage.dominantColors(with: .best, algorithm: .kMeansClustering) {
-                gradient = dominantColors.map({adjustedColor($0)})
-            }
-        }
-    }
-
-    #if os(macOS)
-    typealias PlatformColor = NSColor
-    #else
-    typealias PlatformColor = UIColor
-    #endif
-
-    func adjustedColor(_ color: PlatformColor) -> Color {
-        var hue: CGFloat = 0
-        var saturation: CGFloat = 0
-        var brightness: CGFloat = 0
-        var alpha: CGFloat = 0
-
-        color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
-        brightness = max(brightness - 0.2, 0.1)
-        if saturation < 0.9 {
-            saturation = max(0.1, saturation * 3)
-        }
-    #if os(macOS)
-        let modifiedColor = NSColor(hue: hue, saturation: saturation, brightness: brightness, alpha: alpha)
-        return Color(modifiedColor)
-    #else
-        let modifiedColor = UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: alpha)
-        return Color(modifiedColor)
-    #endif
     }
 }
