@@ -12,6 +12,10 @@
 //  fade) and (b) lifts into place once via a soft spring (mass 1, stiffness 14, damping 7)
 //  when it starts being sung.
 //
+//  Held words (sung for 0.8s or longer) get Apple Music's per-letter emphasis on top: each letter
+//  springs up and swells slightly on its own delay, a wave that runs ahead of the sweep (see
+//  setupEmphasizedWord in LyricsNSScrollView.swift; values measured off a screen recording).
+//
 //  Every word in the line gets this treatment from the moment the line becomes current, not
 //  just the one word currently sweeping: the not-yet-sung ones sit grey, already at the lift's
 //  starting (slightly lower) position, so there's nothing to pop into existence when a word
@@ -28,7 +32,8 @@ import AppKit
 /// One word's placement in time.
 struct LyricWordHighlight {
     /// How dim not-yet-sung text is, relative to fully sung (1.0).
-    static let unsungAlpha: CGFloat = 0.4
+    /// Measured off Apple Music's active line: unsung text sits at ~0.7 of fully sung.
+    static let unsungAlpha: CGFloat = 0.7
 
     struct WordSpan {
         let text: String

@@ -152,7 +152,23 @@ class LyricCellView: NSView {
     /// [word-sync] The displayed texts the current overlays were built for, so a refresh that
     /// doesn't actually change this line's content can tell it doesn't need to rebuild them.
     private var wordOverlaysBuiltForText: [String]?
-    private static let wordLiftOffset: CGFloat = 4.0
+    /// Settled lift of a normal word (measured off Apple Music: ~6px at 2x).
+    private static let wordLiftOffset: CGFloat = 3.0
+    /// Words sung for at least this long (ms) get the per-letter emphasis animation.
+    private static let emphasisMinDurationMS: TimeInterval = 800
+    /// Per-letter emphasis, measured frame by frame off Apple Music's held words: each letter
+    /// springs up ~3pt (peaking ~3.5pt) and swells ~3.5%, with the letters' starts staggered
+    /// across the first half of the word. Spring: mass 1, stiffness 65, damping 8 (zeta 0.5,
+    /// ~16% overshoot, first peak ~0.45s), which reproduces 4px at 185ms and 7px at 420ms.
+    private static let emphasisLift: CGFloat = 3.0
+    private static let emphasisScale: CGFloat = 1.035
+    private static let emphasisSpringStiffness: CGFloat = 65
+    private static let emphasisSpringDamping: CGFloat = 8
+    /// Delay before the first letter starts rising, after the word starts being sung.
+    private static let emphasisFirstLetterDelay: TimeInterval = 0.08
+    /// The letters' starts span this fraction of the word's duration (measured ~0.4).
+    private static let emphasisStaggerSpanFraction: Double = 0.5
+    private static let emphasisMaxStagger: TimeInterval = 0.25
     private static let focusFadeDuration: TimeInterval = 0.4
     /// [word-sync] Whether playback is running, and the song position the overlays were last
     /// frozen at while it wasn't. Core Animation keeps its own clock, so pausing the song
@@ -261,6 +277,18 @@ class LyricCellView: NSView {
                 container.layer?.timeOffset = nowMediaTime
             }
 
+            let wordBeginMediaTime = nowMediaTime + (span.startTimeMS - nowSongMS) / 1000.0
+
+            // Held words animate letter by letter instead of as one unit.
+            if span.durationMS >= Self.emphasisMinDurationMS,
+               setupEmphasizedWord(span: span, container: container, wordRect: rect,
+                                   displayedText: wordHighlight.displayedText, font: font, textW: textW,
+                                   alignment: label.alignment, wordBeginMediaTime: wordBeginMediaTime,
+                                   fadeIn: fadeIn) {
+                wordOverlays.append(container)
+                continue
+            }
+
             let grey = NSTextField(labelWithString: span.text)
             configureWordLabel(grey, font: font)
             grey.textColor = .white
@@ -304,8 +332,6 @@ class LyricCellView: NSView {
             mask.anchorPoint = .zero
             mask.bounds = CGRect(x: 0, y: 0, width: rect.width, height: rect.height)
             white.layer?.mask = mask
-
-            let wordBeginMediaTime = nowMediaTime + (span.startTimeMS - nowSongMS) / 1000.0
 
             // Lift into place once, right as this word starts being sung (traced live off Apple
             // Music's own fullscreen lyrics: a `transform` spring per word, not one for the
@@ -393,6 +419,125 @@ class LyricCellView: NSView {
             setupWordOverlays(wordHighlight: annotationHighlight, over: annotationLabel,
                               font: annotationFont, nowSongMS: nowSongMS, fadeIn: fadeIn)
         }
+    }
+
+    /// [word-sync] Per-letter emphasis for a held word. Returns false (building nothing) when the
+    /// word's letters can't be located, so the caller falls back to the plain per-word overlay.
+    ///
+    /// Structure: `container` (the word) holds a grey host and a white host; the white host carries
+    /// the word-level sweep mask, so the sweep stays linear across the whole word. Inside each host
+    /// every letter has its own small view, centred on that letter, so its scale pivots on the letter;
+    /// each letter view contains a full-word label with only that letter visible (the others are
+    /// clear), which keeps the glyph exactly where the word label would draw it. The lift and swell
+    /// are scheduled once per letter, on both the grey and the white copy.
+    private func setupEmphasizedWord(span: LyricWordHighlight.WordSpan, container: NSView, wordRect rect: NSRect,
+                                     displayedText: String, font: NSFont, textW: CGFloat,
+                                     alignment: NSTextAlignment, wordBeginMediaTime: CFTimeInterval,
+                                     fadeIn: Bool) -> Bool {
+        let characters = Array(span.text)
+        var letters: [(index: Int, rect: NSRect)] = []
+        for (offset, character) in characters.enumerated() where !character.isWhitespace {
+            let start = span.charRange.lowerBound + offset
+            guard let charRect = wordRect(for: start..<(start + 1), in: displayedText, font: font,
+                                          width: textW, alignment: alignment) else { continue }
+            letters.append((offset, charRect))
+        }
+        guard !letters.isEmpty else { return false }
+
+        let greyHost = FlippedView(frame: NSRect(origin: .zero, size: rect.size))
+        greyHost.wantsLayer = true
+        greyHost.alphaValue = LyricWordHighlight.unsungAlpha
+        container.addSubview(greyHost)
+        let whiteHost = FlippedView(frame: NSRect(origin: .zero, size: rect.size))
+        whiteHost.wantsLayer = true
+        container.addSubview(whiteHost)
+
+        if fadeIn {
+            let dim = CABasicAnimation(keyPath: "opacity")
+            dim.fromValue = 1.0
+            dim.toValue = LyricWordHighlight.unsungAlpha
+            dim.duration = Self.focusFadeDuration
+            dim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            greyHost.layer?.add(dim, forKey: "unsungDim")
+        }
+
+        // Same soft-edged sweep as a normal word, on the white host as a whole.
+        let featherPoints: CGFloat = 10
+        let featherFrac = min(0.4, featherPoints / max(rect.width, 1))
+        let mask = CAGradientLayer()
+        mask.colors = [NSColor.white.cgColor, NSColor.clear.cgColor]
+        mask.locations = [-featherFrac as NSNumber, 0 as NSNumber]
+        mask.startPoint = CGPoint(x: 0, y: 0.5)
+        mask.endPoint = CGPoint(x: 1, y: 0.5)
+        mask.anchorPoint = .zero
+        mask.bounds = CGRect(x: 0, y: 0, width: rect.width, height: rect.height)
+        whiteHost.layer?.mask = mask
+        let sweep = CABasicAnimation(keyPath: "locations")
+        sweep.fromValue = [-featherFrac, 0] as [NSNumber]
+        sweep.toValue = [1, 1 + featherFrac] as [NSNumber]
+        sweep.beginTime = wordBeginMediaTime
+        sweep.duration = max(span.durationMS / 1000.0, 0.001)
+        sweep.timingFunction = CAMediaTimingFunction(name: .linear)
+        sweep.fillMode = .both
+        sweep.isRemovedOnCompletion = false
+        mask.add(sweep, forKey: "wordSweep")
+
+        let durationSeconds = span.durationMS / 1000.0
+        let stagger = letters.count > 1
+            ? min(Self.emphasisMaxStagger, durationSeconds * Self.emphasisStaggerSpanFraction / Double(letters.count))
+            : 0
+
+        for (order, letter) in letters.enumerated() {
+            let relative = NSRect(x: letter.rect.minX - rect.minX, y: letter.rect.minY - rect.minY,
+                                  width: letter.rect.width, height: letter.rect.height)
+            let attributed = NSMutableAttributedString(string: span.text, attributes: [
+                .font: font, .foregroundColor: NSColor.clear
+            ])
+            // Only this letter is visible. NSRange works in UTF-16, so convert from the Character offset.
+            let utf16Start = String(characters[..<letter.index]).utf16.count
+            let utf16Length = String(characters[letter.index]).utf16.count
+            attributed.addAttribute(.foregroundColor, value: NSColor.white,
+                                    range: NSRange(location: utf16Start, length: utf16Length))
+
+            let begin = wordBeginMediaTime + Self.emphasisFirstLetterDelay + Double(order) * stagger
+            for host in [greyHost, whiteHost] {
+                let letterView = FlippedView(frame: relative)
+                letterView.wantsLayer = true
+                let label = NSTextField(labelWithString: span.text)
+                configureWordLabel(label, font: font)
+                label.attributedStringValue = attributed
+                label.frame = NSRect(x: -relative.minX, y: -relative.minY, width: rect.width, height: rect.height)
+                letterView.addSubview(label)
+                host.addSubview(letterView)
+
+                let lift = CASpringAnimation(keyPath: "transform.translation.y")
+                lift.mass = 1
+                lift.stiffness = Self.emphasisSpringStiffness
+                lift.damping = Self.emphasisSpringDamping
+                lift.initialVelocity = 0
+                lift.fromValue = 0.0
+                lift.toValue = -Self.emphasisLift
+                lift.beginTime = begin
+                lift.duration = lift.settlingDuration
+                lift.fillMode = .both
+                lift.isRemovedOnCompletion = false
+                letterView.layer?.add(lift, forKey: "letterLift")
+
+                let swell = CASpringAnimation(keyPath: "transform.scale")
+                swell.mass = 1
+                swell.stiffness = Self.emphasisSpringStiffness
+                swell.damping = Self.emphasisSpringDamping
+                swell.initialVelocity = 0
+                swell.fromValue = 1.0
+                swell.toValue = Self.emphasisScale
+                swell.beginTime = begin
+                swell.duration = swell.settlingDuration
+                swell.fillMode = .both
+                swell.isRemovedOnCompletion = false
+                letterView.layer?.add(swell, forKey: "letterSwell")
+            }
+        }
+        return true
     }
 
     private func configureWordLabel(_ label: NSTextField, font: NSFont) {
