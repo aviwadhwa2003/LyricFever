@@ -50,6 +50,53 @@ enum FlacPictureReader {
         return best?.data
     }
 
+    /// The ALBUM tag from the file's Vorbis comment block (type 4), which AVFoundation doesn't read for FLAC.
+    static func albumName(at url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        let read: (Int) -> Data? = { count in (try? handle.read(upToCount: count)) ?? nil }
+        func exactly(_ count: Int) -> Data? {
+            guard count >= 0, let data = read(count), data.count == count else { return nil }
+            return Data(data)
+        }
+        guard let marker = exactly(4), marker == Data("fLaC".utf8) else { return nil }
+        var isLastBlock = false
+        while !isLastBlock {
+            guard let header = exactly(4) else { return nil }
+            isLastBlock = header[0] & 0x80 != 0
+            let blockType = header[0] & 0x7F
+            let length = header.subdata(in: 1..<4).reduce(0) { ($0 << 8) | Int($1) }
+            guard blockType == 4, length < 10_000_000 else {
+                guard skip(length, read: read) else { return nil }
+                continue
+            }
+            guard let block = exactly(length) else { return nil }
+            return albumTag(inVorbisComment: block)
+        }
+        return nil
+    }
+
+    private static func albumTag(inVorbisComment block: Data) -> String? {
+        var offset = 0
+        func u32le() -> Int? {   // Vorbis comments are little-endian, unlike the rest of FLAC
+            guard offset + 4 <= block.count else { return nil }
+            defer { offset += 4 }
+            return block.subdata(in: offset..<offset + 4).reversed().reduce(0) { ($0 << 8) | Int($1) }
+        }
+        guard let vendorLength = u32le(), offset + vendorLength <= block.count else { return nil }
+        offset += vendorLength
+        guard let count = u32le() else { return nil }
+        for _ in 0..<count {
+            guard let length = u32le(), offset + length <= block.count else { return nil }
+            let comment = String(decoding: block.subdata(in: offset..<offset + length), as: UTF8.self)
+            offset += length
+            if let equals = comment.firstIndex(of: "="), comment[..<equals].caseInsensitiveCompare("ALBUM") == .orderedSame {
+                return String(comment[comment.index(after: equals)...])
+            }
+        }
+        return nil
+    }
+
     private static func skip(_ count: Int, read: (Int) -> Data?) -> Bool {
         var remaining = count
         while remaining > 0 {

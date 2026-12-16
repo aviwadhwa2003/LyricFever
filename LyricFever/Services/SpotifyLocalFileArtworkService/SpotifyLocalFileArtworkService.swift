@@ -103,10 +103,35 @@ enum SpotifyLocalFileArtworkService {
         }
     }
 
-    /// Finds the on-disk file behind a Spotify "Local Files" track by fuzzy-matching its known
-    /// title/artist against every local file path Spotify has indexed, then reads that file's
-    /// embedded cover art. Returns nil if nothing clears a reasonable confidence bar, or if the
-    /// matched file has no embedded artwork.
+    /// How well a file's own album tag fits the album Spotify reports for the playing track.
+    /// Higher is better; only candidates in the best tier are considered, so a track on an EP never
+    /// borrows the cover of the same song's file on the full album (or the other way round).
+    private enum AlbumTier: Int, Comparable {
+        case mismatch = 0   // the file's tag names a different album
+        case fuzzy = 1      // tag missing/unreadable, or one name only contains the other
+        case exact = 2      // same album name, ignoring case, accents and spacing
+        static func < (a: AlbumTier, b: AlbumTier) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    private static func normalized(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func albumTier(fileAlbum: String?, playingAlbum: String?) -> AlbumTier {
+        guard let playingAlbum, !playingAlbum.isEmpty else { return .fuzzy }   // nothing to compare against
+        guard let fileAlbum, !fileAlbum.isEmpty else { return .fuzzy }          // untagged (or tags AVFoundation can't read)
+        if normalized(fileAlbum) == normalized(playingAlbum) { return .exact }
+        return TextSimilarity.namesMatch(fileAlbum, playingAlbum) ? .fuzzy : .mismatch
+    }
+
+    /// Finds the on-disk file behind a Spotify "Local Files" track and reads its embedded cover art.
+    ///
+    /// Files whose names contain the track's title are the candidates (the same song often exists in
+    /// several folders: an album, an EP, a single). They are told apart by their own tags, not by
+    /// their folder names, which say little: the album's tag has to match the album Spotify reports,
+    /// and only a file that actually carries a cover is used. Returns nil if nothing fits, so the
+    /// caller falls back to MusicBrainz.
     static func artworkImage(trackName: String, artistName: String, albumName: String?) async -> NSImage? {
         let candidates = candidatePaths()
         guard !candidates.isEmpty else {
@@ -114,74 +139,79 @@ enum SpotifyLocalFileArtworkService {
             return nil
         }
 
-        var best: (path: String, score: Double)?
-        for path in candidates {
+        // Every file that exists and whose name carries the title, best path match first. The path's
+        // artist and album only order the files; the tags below decide.
+        var titled: [(path: String, score: Double)] = []
+        for path in Set(candidates) {
             let titleScore = titleSimilarity(trackName: trackName, path: path)
-            // The title has to match on its own. Artist and album only break ties: the artist's
-            // name is in every one of their files' paths, so letting it count towards the bar
-            // matched a different song (on another album) by the same artist.
-            guard titleScore >= minimumTitleSimilarity else { continue }
+            guard titleScore >= minimumTitleSimilarity, FileManager.default.fileExists(atPath: path) else { continue }
             var score = titleScore
-            if path.localizedCaseInsensitiveContains(artistName) {
-                score += 0.25
-            }
-            if let albumName, !albumName.isEmpty, path.localizedCaseInsensitiveContains(albumName) {
-                score += 0.5
-            }
-            if best == nil || score > best!.score {
-                best = (path, score)
-            }
+            if path.localizedCaseInsensitiveContains(artistName) { score += 0.25 }
+            if let albumName, !albumName.isEmpty, path.localizedCaseInsensitiveContains(albumName) { score += 0.5 }
+            titled.append((path, score))
         }
-
-        guard let best else {
+        titled.sort { $0.score != $1.score ? $0.score > $1.score : $0.path < $1.path }
+        guard !titled.isEmpty else {
             print("SpotifyLocalFileArtworkService: no confident match for \(trackName) / \(artistName)")
             return nil
         }
 
-        guard FileManager.default.fileExists(atPath: best.path) else {
-            print("SpotifyLocalFileArtworkService: matched path no longer exists: \(best.path)")
+        var loaded: [(path: String, score: Double, tier: AlbumTier, image: NSImage?)] = []
+        for candidate in titled.prefix(12) {
+            let info = await embeddedInfo(at: URL(fileURLWithPath: candidate.path))
+            loaded.append((candidate.path, candidate.score,
+                           albumTier(fileAlbum: info.album, playingAlbum: albumName), info.image))
+        }
+        guard let bestTier = loaded.map(\.tier).max(), bestTier != .mismatch else {
+            print("SpotifyLocalFileArtworkService: every file named \(trackName) is tagged with a different album than \(albumName ?? "?")")
             return nil
         }
-
-        print("SpotifyLocalFileArtworkService: matched \(best.path) (score \(best.score)), reading embedded artwork")
-        let image = await embeddedArtwork(at: URL(fileURLWithPath: best.path))
-        print("SpotifyLocalFileArtworkService: embedded artwork \(image == nil ? "not found" : "found")")
-        return image
+        // Within the best album tier, the first (best path match) that has a cover
+        guard let chosen = loaded.first(where: { $0.tier == bestTier && $0.image != nil }) else {
+            print("SpotifyLocalFileArtworkService: the file(s) for \(albumName ?? "this album") have no embedded artwork")
+            return nil
+        }
+        print("SpotifyLocalFileArtworkService: using the cover of \(chosen.path) (album tag \(bestTier == .exact ? "matches exactly" : "close"))")
+        return chosen.image
     }
 
-    private static func embeddedArtwork(at url: URL) async -> NSImage? {
-        if let image = await avFoundationArtwork(at: url) {
-            return image
+    /// The file's album tag and embedded cover (nil when it has none).
+    private static func embeddedInfo(at url: URL) async -> (album: String?, image: NSImage?) {
+        var (album, image) = await avFoundationInfo(at: url)
+        // AVFoundation doesn't reliably expose the tags or the cover art of FLAC files
+        if url.pathExtension.lowercased() == "flac" {
+            if album == nil { album = FlacPictureReader.albumName(at: url) }
+            if image == nil, let data = FlacPictureReader.pictureData(at: url), let flacImage = NSImage(data: data) {
+                print("SpotifyLocalFileArtworkService: read the FLAC picture block directly")
+                image = flacImage
+            }
         }
-        // AVFoundation doesn't reliably expose cover art embedded in FLAC files
-        if url.pathExtension.lowercased() == "flac",
-           let data = FlacPictureReader.pictureData(at: url),
-           let image = NSImage(data: data) {
-            print("SpotifyLocalFileArtworkService: read the FLAC picture block directly")
-            return image
-        }
-        return nil
+        return (album, image)
     }
 
-    private static func avFoundationArtwork(at url: URL) async -> NSImage? {
+    private static func avFoundationInfo(at url: URL) async -> (album: String?, image: NSImage?) {
         let asset = AVURLAsset(url: url)
         let metadataItems: [AVMetadataItem]
         do {
             metadataItems = try await asset.load(.commonMetadata)
         } catch {
             print("SpotifyLocalFileArtworkService: couldn't load metadata for \(url.path): \(error)")
-            return nil
+            return (nil, nil)
         }
-        for item in metadataItems where item.commonKey == .commonKeyArtwork {
-            do {
-                guard let value = try await item.load(.value) else { continue }
-                if let data = value as? Data, let image = NSImage(data: data) {
-                    return image
+        var album: String?
+        var image: NSImage?
+        for item in metadataItems {
+            switch item.commonKey {
+            case .commonKeyAlbumName where album == nil:
+                album = try? await item.load(.stringValue)
+            case .commonKeyArtwork where image == nil:
+                if let value = try? await item.load(.value), let data = value as? Data {
+                    image = NSImage(data: data)
                 }
-            } catch {
-                print("SpotifyLocalFileArtworkService: couldn't load artwork value for \(url.path): \(error)")
+            default:
+                break
             }
         }
-        return nil
+        return (album, image)
     }
 }
