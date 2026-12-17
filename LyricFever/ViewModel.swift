@@ -1060,6 +1060,7 @@ import MediaRemoteAdapter
             let object = try coreDataContainer.viewContext.fetch(fetchRequest).first
             object?.lyricsTimestamps.removeAll()
             object?.lyricsWords.removeAll()
+            object?.lyricsWordTimings = nil
             try coreDataContainer.viewContext.save()
             currentlyPlayingLyricsIndex = nil
             currentlyPlayingLyrics = []
@@ -1080,7 +1081,7 @@ import MediaRemoteAdapter
             let results = try coreDataContainer.viewContext.fetch(fetchRequest)
             if let songObject = results.first {
                 // Found the SongObject with the matching trackID
-                let lyricsArray = zip(songObject.lyricsTimestamps, songObject.lyricsWords).map { LyricLine(startTime: $0, words: $1) }
+                let lyricsArray = songObject.lyricLines
                 print("Found SongObject with ID:", songObject.id)
                 return lyricsArray
             } else {
