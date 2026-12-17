@@ -914,8 +914,9 @@ struct LyricsNSScrollView: NSViewRepresentable {
     var scale:                   CGFloat = 1
 
     /// Before the first lyric line (the song has only just started) every line is blurred the
-    /// full 9pt, except the first, which is a little clearer since it is about to be sung.
-    private static let firstLineBlurBeforeStart: CGFloat = 6.75
+    /// full 9pt, except the first, which is about to be sung and so is only as blurred as the
+    /// line after the current one normally is (one step, 2.25pt).
+    private static let firstLineBlurBeforeStart: CGFloat = 2.25
 
     // MARK: Coordinator
 
