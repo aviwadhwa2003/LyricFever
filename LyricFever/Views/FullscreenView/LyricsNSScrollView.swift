@@ -432,7 +432,6 @@ class LyricCellView: NSView {
 
     func configure(primaryText: String, translationText: String?,
                    isCurrentLine: Bool, isLastLine: Bool, isPastLine: Bool,
-                   isPreviousRow: Bool = false,
                    blurRadius: CGFloat, animationDelay: Double = 0,
                    skipAnimations: Bool = false,
                    wordTimings: [LyricWord]? = nil, currentTimeMS: TimeInterval = 0) {
@@ -490,10 +489,7 @@ class LyricCellView: NSView {
         lastHighlightSignature = nil
         updateWordHighlight(time: currentTimeMS)
 
-        // The previous lyric kept at the top of the portrait pane is the least legible line there: blurred
-        // like one several lines away. Without blur (the setting is off) it is dimmer instead.
-        let targetAlpha: CGFloat = (isLastLine || isPastLine) ? 0
-            : (isCurrentLine ? 1.0 : (isPreviousRow && blurRadius == 0 ? 0.2 : 0.35))
+        let targetAlpha: CGFloat = (isLastLine || isPastLine) ? 0 : (isCurrentLine ? 1.0 : 0.35)
         let focusChanged = isCurrentLine != lastIsCurrentLine
         lastIsCurrentLine = isCurrentLine
         // A line that stops being current fades its sung sweep out; one that becomes current again
@@ -524,7 +520,7 @@ class LyricCellView: NSView {
                     ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                     self.animator().alphaValue = targetAlpha
                 }
-                // Only animate blur if there's an actual blur change (respects blurFullscreen pref).
+                // Only animate blur if there's an actual blur change.
                 if fromRadius != blurRadius {
                     self.animateBlur(from: fromRadius, to: blurRadius)
                 } else {
@@ -687,7 +683,6 @@ struct LyricsNSScrollView: NSViewRepresentable {
     let romanizedLyrics:         [String]
     let chineseConversionLyrics: [String]
     let translatedLyric:         [String]
-    let blurFullscreen:          Bool
     let padding:                 CGFloat
     /// [word-sync] Whether playback is running (pauses the word-highlight display link when not).
     let isPlaying:               Bool
@@ -721,7 +716,6 @@ struct LyricsNSScrollView: NSViewRepresentable {
         var prevRomanized:         [String]     = []
         var prevChinese:           [String]     = []
         var prevTranslated:        [String]     = []
-        var prevBlur:              Bool         = false
         var prevPadding:           CGFloat      = 0
         var prevTopAnchor:         CGFloat?     = nil
         var prevScale:             CGFloat      = 1
@@ -907,7 +901,6 @@ struct LyricsNSScrollView: NSViewRepresentable {
             || romanizedLyrics      != c.prevRomanized
             || chineseConversionLyrics != c.prevChinese
             || translatedLyric      != c.prevTranslated
-            || blurFullscreen       != c.prevBlur
             || scaleChanged
         
         // Capture before prevIndex is updated so we know if the index itself moved.
@@ -934,7 +927,6 @@ struct LyricsNSScrollView: NSViewRepresentable {
             c.prevRomanized         = romanizedLyrics
             c.prevChinese           = chineseConversionLyrics
             c.prevTranslated        = translatedLyric
-            c.prevBlur              = blurFullscreen
             refreshCells(coordinator: c, focusIndex: primary, animated: !suppressAnimations && !scaleChanged)
         }
 
@@ -1166,9 +1158,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 isCurrentLine:   isCurrentLine,
                 isLastLine:      (i == count - 1),
                 isPastLine:      isPastLine,
-                isPreviousRow:   isPreviousRow,
-                blurRadius:      !blurFullscreen ? 0.0
-                                 : min(CGFloat(blurDistance) * 2.25, 9.0) * scale,
+                blurRadius:      min(CGFloat(blurDistance) * 2.25, 9.0) * scale,
                 animationDelay:  animDelay,
                 skipAnimations:  !animated,
                 wordTimings:     element.wordTimings,                  // [word-sync]

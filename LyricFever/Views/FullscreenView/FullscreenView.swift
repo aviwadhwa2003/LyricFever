@@ -9,7 +9,6 @@ import SwiftUI
 import SDWebImage
 import ColorKit
 import Combine
-import TipKit
 import Translation
 
 struct FullscreenView: View {
@@ -17,8 +16,6 @@ struct FullscreenView: View {
 
     // Button State
     @State var currentHover = HoverOptions.none
-    @State var showSettingsPopover = false
-    @State var showSearchPopover = false
     /// The Search popover's fields and results, kept here so they survive the popover closing.
     @State var searchSession = SearchSession()
     @State var volumeBeforeMute = 50
@@ -35,8 +32,6 @@ struct FullscreenView: View {
         case forward
         case translate
         case none
-        case settings
-        case sharing
         case search
     }
 
@@ -200,16 +195,16 @@ struct FullscreenView: View {
         .overlay(alignment: .bottom) { toolbarTip(.translate) }
     }
 
-    @ViewBuilder func toolbarTip(_ type: HoverOptions, trailing: Bool = false) -> some View {
+    @ViewBuilder func toolbarTip(_ type: HoverOptions) -> some View {
         if currentHover == type {
             Text(displayHoverTooltip())
                 .textCase(.uppercase)
                 .font(.system(size: 11, weight: .light, design: .monospaced))
-                .multilineTextAlignment(trailing ? .trailing : .center)
-                .frame(width: 280, alignment: trailing ? .trailing : .center)
+                .multilineTextAlignment(.center)
+                .frame(width: 280, alignment: .center)
                 .fixedSize(horizontal: false, vertical: true)
                 .alignmentGuide(.bottom) { $0[.top] }
-                .offset(x: trailing ? 14 : 0, y: 28)
+                .offset(y: 28)
                 .allowsHitTesting(false)
         }
     }
@@ -291,9 +286,6 @@ struct FullscreenView: View {
     }
 
     @ViewBuilder var glassToolbar: some View {
-        #if os(macOS)
-        let highlightTip = NewSettings()
-        #endif
         HStack(spacing: 10) {
             Button {
                 toggleMute()
@@ -317,11 +309,10 @@ struct FullscreenView: View {
             .buttonStyle(ToolbarButtonStyle(selected: viewmodel.showLyrics))
             .onHover { currentHover = $0 ? .showlyrics : .none }
             .overlay(alignment: .bottom) { toolbarTip(.showlyrics) }
-            .keyboardShortcut("h")
             translationMenu
             #if os(macOS)
             Button {
-                showSearchPopover = true
+                viewmodel.showFullscreenSearch = true
             } label: {
                 toolbarIcon("magnifyingglass")
             }
@@ -329,53 +320,22 @@ struct FullscreenView: View {
             .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
             .onHover { currentHover = $0 ? .search : .none }
             .overlay(alignment: .bottom) { toolbarTip(.search) }
-            .popover(isPresented: $showSearchPopover, arrowEdge: .bottom) {
+            .popover(isPresented: Bindable(viewmodel).showFullscreenSearch, arrowEdge: .bottom) {
                 SearchWindow(isPopover: true, sharedSession: searchSession)
                     .frame(width: 700, height: 500)
                     .environment(viewmodel)
-            }
-            Button {
-                highlightTip.invalidate(reason: .actionPerformed)
-                showSettingsPopover = true
-            } label: {
-                toolbarIcon("gear")
-            }
-            .buttonStyle(ToolbarButtonStyle())
-            .popoverTip(highlightTip, arrowEdge: .bottom)
-            .onHover { currentHover = $0 ? .settings : .none }
-            .overlay(alignment: .bottom) { toolbarTip(.settings) }
-            .popover(isPresented: $showSettingsPopover) {
-                @Bindable var viewmodel = viewmodel
-                VStack(spacing: 7) {
-                    Toggle("Blur surrounding lyrics", isOn: $viewmodel.userDefaultStorage.blurFullscreen)
-                }
-                .padding(10)
-            }
-            if let shareURL = viewmodel.currentPlayerInstance.shareURL(for: viewmodel.currentlyPlaying) {
-                ShareLink(item: shareURL) {
-                    toolbarIcon("square.and.arrow.up")
-                        .offset(y: -2)
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(ToolbarButtonStyle())
-                .onHover { currentHover = $0 ? .sharing : .none }
-            .overlay(alignment: .bottomTrailing) { toolbarTip(.sharing, trailing: true) }
             }
             #endif
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
-        .background {
-            Group {
-                Button("") { viewmodel.currentPlayerInstance.decreaseVolume() }
-                    .keyboardShortcut(.downArrow, modifiers: [])
-                Button("") { viewmodel.currentPlayerInstance.increaseVolume() }
-                    .keyboardShortcut(.upArrow, modifiers: [])
-            }
-            .opacity(0)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
+        .focusedSceneValue(\.fullscreenControls, FullscreenControls(
+            showLyrics: viewmodel.showLyrics,
+            canSearch: viewmodel.userDefaultStorage.hasOnboarded,
+            canAdjustVolume: !viewmodel.showFullscreenSearch,
+            toggleLyrics: { viewmodel.showLyrics.toggle() },
+            search: { viewmodel.showFullscreenSearch = true },
+            adjustVolume: { viewmodel.adjustVolume(by: $0) }))
         .apply {
             if #available(macOS 26.0, iOS 26.0, *) {
                 $0.glassEffect(.regular, in: .capsule)
@@ -552,12 +512,8 @@ struct FullscreenView: View {
                 ""
             case .translate:
                 "Translation settings"
-            case .settings:
-                "Display fullscreen options"
-            case .sharing:
-                "Share Spotify link"
             case .search:
-                "Search for lyrics"
+                "Search for lyrics (⌘ + F)"
         }
     }
 
@@ -582,7 +538,6 @@ struct FullscreenView: View {
                 romanizedLyrics:         viewmodel.romanizedLyrics,
                 chineseConversionLyrics: viewmodel.chineseConversionLyrics,
                 translatedLyric:         viewmodel.translatedLyric,
-                blurFullscreen:          viewmodel.userDefaultStorage.blurFullscreen,
                 padding:                 padding + overscan,
                 // [word-sync] The player clock includes a 400ms lead while fullscreen is open so
                 // line-change animations land on time; word highlighting should follow the actual audio.
@@ -719,14 +674,6 @@ struct FullscreenView: View {
             ArtworkBackgroundView(artwork: viewmodel.artworkImage, isPlaying: viewmodel.isPlaying)
                 .ignoresSafeArea()
             #endif
-        }
-        .onAppear {
-            do {
-                try Tips.configure()
-            }
-            catch {
-                print("Error configuring tips: \(error)")
-            }
         }
     }
 }
