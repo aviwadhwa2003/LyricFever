@@ -252,7 +252,7 @@ struct FullscreenView: View {
             .onHover { currentHover = $0 ? .search : .none }
             .overlay(alignment: .bottom) { toolbarTip(.search) }
             .popover(isPresented: $showSearchPopover, arrowEdge: .bottom) {
-                SearchWindow()
+                SearchWindow(isPopover: true)
                     .frame(width: 700, height: 500)
                     .environment(viewmodel)
             }

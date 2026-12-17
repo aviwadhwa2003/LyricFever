@@ -9,6 +9,10 @@ import SwiftUI
 
 struct SearchWindow: View {
     @Environment(ViewModel.self) var viewmodel
+    /// Shown in a popover (the fullscreen toolbar) instead of its own window. The layout was drawn for
+    /// an opaque window background, so a popover gives it one, and keeps the preview bar inside the
+    /// popover instead of running it out to the (rounded, inset) popover edges.
+    var isPopover = false
     @State var trackName: String = ""
     @State var currentProvider: String = ""
     @State var artistName: String = ""
@@ -155,9 +159,21 @@ struct SearchWindow: View {
             .onExitCommand {
                 selectedLyric = nil
             }
+            .background {
+                // A popover is translucent and tints with whatever is behind it (here the coloured
+                // artwork backdrop); the black lyric preview and the opaque results table would sit on
+                // that as mismatched slabs. Give the content the same solid background a window has.
+                if isPopover {
+                    Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
+                }
+            }
             .overlay(
                 VStack {
-                    selectedLyricView.ignoresSafeArea()
+                    if isPopover {
+                        selectedLyricView
+                    } else {
+                        selectedLyricView.ignoresSafeArea()
+                    }
                 }
                     .animation(.snappy(duration: 0.2), value: selectedLyric)
                 , alignment: .bottom)
