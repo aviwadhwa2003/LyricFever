@@ -116,6 +116,7 @@ struct FullscreenView: View {
             .onHover { currentHover = $0 ? .forward : .none }
         }
         .buttonStyle(.plain)
+        .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
     }
 
@@ -332,6 +333,9 @@ struct FullscreenView: View {
                 Text(verbatim: viewmodel.currentlyPlayingName ?? "")
                     .font(.title)
                     .bold()
+                    // Pure white: the default label colour is white at 85%, which reads as grey over
+                    // the artwork background.
+                    .foregroundStyle(.white)
                     .lineLimit(1)
                 Text(verbatim: artistAlbumLine)
                     .font(.title3)

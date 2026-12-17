@@ -110,7 +110,9 @@ extension AppleMusicLyrics {
             lightAppearanceDarken: Float = 0.35,
             colorGrading: ColorGrading = ColorGrading(),
             rotationInstances: [RotationInstance] = NowPlayingBackdropConfiguration.musicRotationInstances,
-            landscapeEnvironment: Environment = Environment(saturation: 2.4, blurRadiusPoints: 120),
+            // Music blurs landscape windows by 120 pt. At that radius most covers dissolve into broad
+            // colour with no recognisable shape, so Lyric Fever uses a smaller radius.
+            landscapeEnvironment: Environment = Environment(saturation: 2.4, blurRadiusPoints: 90),
             portraitEnvironment: Environment = Environment(saturation: 2.0, blurRadiusPoints: 85),
             landscapeMeshSegmentCount: Int = 8,
             portraitMeshSegmentCount: Int = 5,
