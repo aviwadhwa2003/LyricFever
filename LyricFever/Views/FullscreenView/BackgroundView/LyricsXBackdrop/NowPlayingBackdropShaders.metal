@@ -262,6 +262,19 @@ fragment float4 nowPlayingPinchFragment(
     const float contrastPivot = 0.42, contrast = 1.25;
     color = clamp((color - contrastPivot) * contrast + contrastPivot, 0.0, 1.0);
 
+    // Also added for Lyric Fever: cap how colourful the backdrop can get. The saturation boost and
+    // the contrast curve push a vivid cover (hot pink, pure blue, neon green) to fully saturated
+    // colour, which is readable but garish. Chroma (the spread between the largest and smallest
+    // channel, in gamma space) is compressed softly above the knee and can never reach the
+    // ceiling, keeping hue and the brightest channel. Muted and dark colours are below the knee
+    // and untouched, so ordinary covers keep their look.
+    const float chromaKnee = 0.45, chromaCeiling = 0.70;
+    float brightest = max(color.r, max(color.g, color.b));
+    float chroma = brightest - min(color.r, min(color.g, color.b));
+    float cappedChroma = chroma <= chromaKnee ? chroma
+        : chromaKnee + (chromaCeiling - chromaKnee) * (1.0 - exp(-(chroma - chromaKnee) / (chromaCeiling - chromaKnee)));
+    color = brightest - (brightest - color) * (chroma > 1e-5 ? cappedChroma / chroma : 1.0);
+
     // Also added for Lyric Fever: keep the white lyrics readable whatever the cover. The relative
     // luminance is compressed in linear light so it can never rise above 0.26, which is 3.4:1
     // against white text (the 3:1 that large bold text needs). Colours below the knee are
