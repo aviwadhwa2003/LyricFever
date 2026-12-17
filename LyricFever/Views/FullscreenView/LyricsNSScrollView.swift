@@ -432,6 +432,7 @@ class LyricCellView: NSView {
 
     func configure(primaryText: String, translationText: String?,
                    isCurrentLine: Bool, isLastLine: Bool, isPastLine: Bool,
+                   isPreviousRow: Bool = false,
                    blurRadius: CGFloat, animationDelay: Double = 0,
                    skipAnimations: Bool = false,
                    wordTimings: [LyricWord]? = nil, currentTimeMS: TimeInterval = 0) {
@@ -489,7 +490,10 @@ class LyricCellView: NSView {
         lastHighlightSignature = nil
         updateWordHighlight(time: currentTimeMS)
 
-        let targetAlpha: CGFloat = (isLastLine || isPastLine) ? 0 : (isCurrentLine ? 1.0 : 0.35)
+        // The previous lyric kept at the top of the portrait pane is the least legible line there: blurred
+        // like one several lines away. Without blur (the setting is off) it is dimmer instead.
+        let targetAlpha: CGFloat = (isLastLine || isPastLine) ? 0
+            : (isCurrentLine ? 1.0 : (isPreviousRow && blurRadius == 0 ? 0.2 : 0.35))
         let focusChanged = isCurrentLine != lastIsCurrentLine
         lastIsCurrentLine = isCurrentLine
         // A line that stops being current fades its sung sweep out; one that becomes current again
@@ -1152,7 +1156,8 @@ struct LyricsNSScrollView: NSViewRepresentable {
             // Before the first line (the song has only just started) the blur ramp starts from just
             // above line 0, as if a line before it were current, so line 0 is one step away. That
             // way nothing jumps when line 0 becomes current.
-            let blurDistance = isCurrentLine ? 0 : abs(i - (focusIndex ?? -1))
+            // The previous row is blurred like a line three away: well past the next lyric's blur.
+            let blurDistance = isCurrentLine ? 0 : (isPreviousRow ? 3 : abs(i - (focusIndex ?? -1)))
             let animDelay  = isPastLine ? 0 : min(Double(distance) * 0.05, 0.3)
 
             view.configure(
@@ -1161,6 +1166,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 isCurrentLine:   isCurrentLine,
                 isLastLine:      (i == count - 1),
                 isPastLine:      isPastLine,
+                isPreviousRow:   isPreviousRow,
                 blurRadius:      !blurFullscreen ? 0.0
                                  : min(CGFloat(blurDistance) * 2.25, 9.0) * scale,
                 animationDelay:  animDelay,
