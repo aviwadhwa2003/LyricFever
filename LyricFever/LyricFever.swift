@@ -311,8 +311,11 @@ struct LyricFever: App {
                         let window = NSApp.windows.first {$0.identifier?.rawValue == "fullscreen"}
                         viewmodel.fullscreenOnActiveSpace = window?.occlusionState.contains(.visible) ?? false
                         // Focused = the fullscreen window, or one of its own popovers/sheets, is the key window.
+                        // In true full screen it covers the whole Space, so focus doesn't matter there.
                         let isFocused: () -> Bool = {
-                            guard let window, let key = NSApp.keyWindow else { return false }
+                            guard let window else { return false }
+                            if window.styleMask.contains(.fullScreen) { return true }
+                            guard let key = NSApp.keyWindow else { return false }
                             return key === window || key.parent === window || key.sheetParent === window
                         }
                         viewmodel.fullscreenIsFocused = isFocused()
@@ -326,6 +329,12 @@ struct LyricFever: App {
                                 Task { @MainActor in viewmodel.fullscreenIsFocused = isFocused() }
                             },
                             NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { _ in
+                                Task { @MainActor in viewmodel.fullscreenIsFocused = isFocused() }
+                            },
+                            NotificationCenter.default.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { _ in
+                                Task { @MainActor in viewmodel.fullscreenIsFocused = isFocused() }
+                            },
+                            NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { _ in
                                 Task { @MainActor in viewmodel.fullscreenIsFocused = isFocused() }
                             },
                             // occlusionState is the compositor's own live visibility signal, so it tracks a
