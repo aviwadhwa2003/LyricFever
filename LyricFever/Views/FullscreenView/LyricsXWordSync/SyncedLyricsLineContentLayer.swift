@@ -439,13 +439,15 @@ extension AppleMusicLyrics {
 
             var glyphLayers: [GlyphRunLayer] = []
             for glyph in word.glyphs {
+                let inkPadding = (glyph.frame.height * 0.25).rounded(.up)
                 let glyphLayer = GlyphRunLayer(
                     run: glyph.run,
                     glyphRange: glyph.glyphRange,
                     textPosition: glyph.textPosition,
+                    inkPadding: inkPadding,
                     contentsScale: contentsScale
                 )
-                glyphLayer.frame = glyph.frame.offsetBy(dx: glyphOffset.x, dy: glyphOffset.y)
+                glyphLayer.frame = glyph.frame.insetBy(dx: -inkPadding, dy: 0).offsetBy(dx: glyphOffset.x, dy: glyphOffset.y)
                 glyphLayer.shadowColor = nil
                 glyphLayer.shadowRadius = 0
                 glyphLayer.shadowOpacity = 0
@@ -966,8 +968,10 @@ extension AppleMusicLyrics {
         /// creeps a few points every time it is repositioned, and the drift never
         /// washes out.
         private static func place(_ layer: CALayer, atRestingOrigin origin: CGPoint) {
+            // A glyph layer is wider than its advance box by its ink padding on each side.
+            let padding = (layer as? GlyphRunLayer)?.inkPadding ?? 0
             layer.position = CGPoint(
-                x: origin.x + layer.bounds.width * layer.anchorPoint.x,
+                x: origin.x - padding + layer.bounds.width * layer.anchorPoint.x,
                 y: origin.y + layer.bounds.height * layer.anchorPoint.y
             )
         }

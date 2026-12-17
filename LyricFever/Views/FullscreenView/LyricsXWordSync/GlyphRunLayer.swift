@@ -32,11 +32,17 @@ extension AppleMusicLyrics {
         private let glyphRange: CFRange
         /// Where the run's text origin sits inside this layer's bounds.
         private let textPosition: CGPoint
+        /// Extra room on each side of the glyph's advance box. Ink can reach past the advance (the
+        /// right arm of a bold "y", an italic overhang), and a layer only draws inside its bounds, so
+        /// without this those glyphs were cut off at the box edge. Added to both sides so the layer's
+        /// centre, and so every transform about it, stays where the advance box's was.
+        let inkPadding: CGFloat
 
-        init(run: CTRun, glyphRange: CFRange, textPosition: CGPoint, contentsScale: CGFloat) {
+        init(run: CTRun, glyphRange: CFRange, textPosition: CGPoint, inkPadding: CGFloat = 0, contentsScale: CGFloat) {
             self.run = run
             self.glyphRange = glyphRange
-            self.textPosition = textPosition
+            self.inkPadding = inkPadding
+            self.textPosition = CGPoint(x: textPosition.x + inkPadding, y: textPosition.y)
             super.init()
             needsDisplayOnBoundsChange = true
             self.contentsScale = contentsScale
@@ -54,12 +60,14 @@ extension AppleMusicLyrics {
                 self.run = source.run
                 self.glyphRange = source.glyphRange
                 self.textPosition = source.textPosition
+                self.inkPadding = source.inkPadding
             } else {
                 // Unreachable in practice: Core Animation only ever passes an
                 // instance of the same class.
                 self.run = Self.emptyRun
                 self.glyphRange = CFRange(location: 0, length: 0)
                 self.textPosition = .zero
+                self.inkPadding = 0
             }
             super.init(layer: layer)
         }
