@@ -545,7 +545,7 @@ struct FullscreenView: View {
                 if viewmodel.canDisplayLyrics {
                     lyrics(padding: 0.5*(geo.size.height), scale: lyricScale(in: geo.size))
                         .frame(minWidth: 0.50*(geo.size.width), maxWidth: 0.50*(geo.size.width))
-                        // The lyrics recede as they hide (Apple Music blurs, dims and shrinks them) and come
+                        // The lyrics recede as they hide (Apple Music blurs and dims them) and come
                         // back once the art has mostly arrived.
                         .transition(.asymmetric(
                             insertion: .modifier(active: LyricsRecede(receded: true), identity: LyricsRecede(receded: false))
@@ -593,14 +593,15 @@ struct FullscreenView: View {
     }
 }
 
-/// How the lyrics look while they are on their way out or in: soft, dim and a little smaller, as if
-/// receding into the screen.
+/// How the lyrics look while they are on their way out or in: soft and dim, as if receding into the
+/// screen. Deliberately no scale: animating a scale on the lyrics view makes the render server
+/// rasterise every glyph again at each new size, every frame, which dropped a third of the frames
+/// of the art's glide. Blur and opacity are cheap.
 struct LyricsRecede: ViewModifier {
     let receded: Bool
     func body(content: Content) -> some View {
         content
             .blur(radius: receded ? 14 : 0)
-            .scaleEffect(receded ? 0.94 : 1)
             .opacity(receded ? 0 : 1)
     }
 }
