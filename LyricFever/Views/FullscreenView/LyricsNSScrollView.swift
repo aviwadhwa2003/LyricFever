@@ -82,87 +82,6 @@ private func textHeight(_ text: String, font: NSFont, width: CGFloat) -> CGFloat
     return max(ceil(usedRect.height), ceil(lastRowTop + fullRowHeight), ceil(font.pointSize * 1.2)) + 2
 }
 
-/// [word-sync] Locates `range` (character offsets into `text`) as a rect within `text` as it
-/// actually lays out in `font`, constrained to `width` -- using real TextKit layout, so this
-/// correctly finds a word on whichever wrapped row it lands on, not just an unwrapped first
-/// line. A plain string-width measurement can only ever answer for text that fits on one row,
-/// which is the minority of lyric lines at this font size -- that was the earlier bug where
-/// the overlay essentially never appeared (just the dim-then-white snap underneath, with no
-/// sweep, reading as a flicker).
-private func wordRect(for range: Range<Int>, in text: String, font: NSFont, width: CGFloat,
-                      alignment: NSTextAlignment) -> NSRect? {
-    guard width > 0,
-          let lowerIdx = text.index(text.startIndex, offsetBy: range.lowerBound, limitedBy: text.endIndex),
-          let upperIdx = text.index(text.startIndex, offsetBy: range.upperBound, limitedBy: text.endIndex),
-          lowerIdx < upperIdx
-    else { return nil }
-
-    let (_storage, layoutManager, container) = makeTextLayout(text, font: font, width: width, alignment: alignment)
-    _ = _storage   // see makeTextLayout: keeps the layout stack alive for this call
-
-    let nsRange = NSRange(lowerIdx..<upperIdx, in: text)
-    let glyphRange = layoutManager.glyphRange(forCharacterRange: nsRange, actualCharacterRange: nil)
-    guard glyphRange.length > 0 else { return nil }
-
-    // boundingRect(forGlyphRange:in:) only spans the glyphs' own ink bounds -- fine for
-    // horizontal extent, but for a short word with no ascender/descender (e.g. "my", "a", all
-    // x-height), that's much shorter than the row's actual line height. Sizing the overlay to
-    // that shrunk-down height clipped the glyph down to a squished sliver with a gap after it
-    // where the rest of its allotted width went unused. Use the real line fragment rect for
-    // height/vertical position instead -- consistent across every word on the row regardless
-    // of which letters it happens to contain -- and keep the ink bounds only for horizontal
-    // extent, which is accurate already.
-    let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphRange.location, effectiveRange: nil)
-    let glyphBounds = layoutManager.boundingRect(forGlyphRange: glyphRange, in: container)
-    return NSRect(x: glyphBounds.minX, y: lineRect.minY, width: glyphBounds.width, height: lineRect.height)
-}
-
-/// [word-sync] A word too long for the space left on its row (typical for CJK, which wraps
-/// between characters) breaks across two or more rows. One overlay can't cover that: its rect
-/// is the union of both rows, so it was drawn at the left edge of the first row, on top of the
-/// line's first words. Splits such a span into one piece per row, sharing the word's time
-/// by character count so the sweep carries on from the end of one row to the start of the next.
-private func splitAcrossRows(_ span: LyricWordHighlight.WordSpan, in text: String, font: NSFont,
-                             width: CGFloat, alignment: NSTextAlignment) -> [LyricWordHighlight.WordSpan] {
-    guard width > 0,
-          let lowerIdx = text.index(text.startIndex, offsetBy: span.charRange.lowerBound, limitedBy: text.endIndex),
-          let upperIdx = text.index(text.startIndex, offsetBy: span.charRange.upperBound, limitedBy: text.endIndex),
-          lowerIdx < upperIdx
-    else { return [span] }
-
-    let (_storage, layoutManager, container) = makeTextLayout(text, font: font, width: width, alignment: alignment)
-    _ = _storage
-    let nsRange = NSRange(lowerIdx..<upperIdx, in: text)
-    let glyphRange = layoutManager.glyphRange(forCharacterRange: nsRange, actualCharacterRange: nil)
-    guard glyphRange.length > 0 else { return [span] }
-
-    var pieces: [NSRange] = []     // character ranges (UTF-16) of each row's part of the word
-    layoutManager.enumerateLineFragments(forGlyphRange: glyphRange) { _, _, _, lineGlyphs, _ in
-        let part = NSIntersectionRange(lineGlyphs, glyphRange)
-        guard part.length > 0 else { return }
-        let chars = layoutManager.characterRange(forGlyphRange: part, actualGlyphRange: nil)
-        pieces.append(NSIntersectionRange(chars, nsRange))
-    }
-    guard pieces.count > 1 else { return [span] }
-
-    let total = Double(pieces.reduce(0) { $0 + $1.length })
-    var elapsed = 0.0
-    var result: [LyricWordHighlight.WordSpan] = []
-    var charCursor = span.charRange.lowerBound
-    for piece in pieces {
-        guard let r = Range(piece, in: text) else { return [span] }
-        let count = text.distance(from: r.lowerBound, to: r.upperBound)
-        let share = Double(piece.length) / total
-        result.append(LyricWordHighlight.WordSpan(text: String(text[r]),
-                                                  charRange: charCursor..<(charCursor + count),
-                                                  startTimeMS: span.startTimeMS + elapsed * span.durationMS,
-                                                  durationMS: share * span.durationMS))
-        elapsed += share
-        charCursor += count
-    }
-    return result
-}
-
 /// Total height for one lyric cell at the given cell width.
 private func rowHeight(primary: String, translation: String?,
                         annotation: String? = nil, cellWidth: CGFloat) -> CGFloat {
@@ -176,15 +95,6 @@ private func rowHeight(primary: String, translation: String?,
         h += textHeight(a, font: annotationFont, width: textW) + labelGap
     }
     return max(h, 50 * lyricScale)
-}
-
-/// [word-sync] A plain NSView defaults to non-flipped (Y increases upward), which inverts any
-/// direct CALayer `.transform` translation relative to the rest of this file's flipped
-/// (Y-down) convention (LyricCellView, primaryLabel's frame math, the stagger animation on
-/// the cell's own flipped layer). Used for each word overlay's container, whose lift
-/// animation is a direct layer transform -- without this, "down" and "up" come out swapped.
-private final class FlippedView: NSView {
-    override var isFlipped: Bool { true }
 }
 
 // MARK: - Lyric cell view (fully frame-based — NO Auto Layout on labels)
@@ -218,34 +128,14 @@ class LyricCellView: NSView {
     /// animation later. Core Animation's own fill mode is what correctly shows "not started yet"
     /// (holding at the lift's low starting position) and "already finished" (settled, fully
     /// revealed) for every word without this cell needing to poll/update anything per frame.
-    private var wordOverlays: [NSView] = []
+    private var wordOverlays: [LyricWordSyncHost] = []
     /// [word-sync] The displayed texts the current overlays were built for, so a refresh that
     /// doesn't actually change this line's content can tell it doesn't need to rebuild them.
     private var wordOverlaysBuiltForText: [String]?
-    /// Settled lift of a normal word (measured off Apple Music: ~6px at 2x).
-    private static var wordLiftOffset: CGFloat { 3.0 * lyricScale }
-    /// Per-letter emphasis for held words (see `LyricWordHighlight.WordSpan.isHeld`), measured
-    /// frame by frame off Apple Music: each letter springs up and swells on its own delay, then
-    /// settles back a little. One underdamped spring (mass 1, stiffness 25, damping 3: zeta 0.3,
-    /// first peak 0.66s, ~37% overshoot) fits Apple's letter lift to within a pixel. It settles
-    /// ~3.3pt up and ~4% larger, peaking at ~4.5pt and ~5.5%.
-    private static var emphasisLift: CGFloat { 3.3 * lyricScale }
-    private static let emphasisScale: CGFloat = 1.04
-    private static let emphasisSpringStiffness: CGFloat = 25
-    private static let emphasisSpringDamping: CGFloat = 3
-    /// Delay before the first letter starts rising, after the word starts being sung.
-    private static let emphasisFirstLetterDelay: TimeInterval = 0.13
-    /// The first letter's start to the last letter's start. Apple's was ~0.38s for both a
-    /// five-letter and a three-letter word, so the pitch between letters is this divided by the
-    /// gaps, and a word too short for it gets half its own duration instead.
-    private static let emphasisStaggerSpan: TimeInterval = 0.38
-    private static let emphasisStaggerSpanMaxFraction: Double = 0.5
     private static let focusFadeDuration: TimeInterval = 0.4
-    /// [word-sync] Whether playback is running, and the song position the overlays were last
-    /// frozen at while it wasn't. Core Animation keeps its own clock, so pausing the song
-    /// doesn't stop the word animations by itself.
+    /// [word-sync] Whether playback is running, and the song position last handed to this cell.
     private var isPlaying = true
-    private var frozenAtSongMS: TimeInterval?
+    private var lastSongMS: TimeInterval = 0
 
     override var isFlipped: Bool { true }
 
@@ -322,314 +212,59 @@ class LyricCellView: NSView {
             let ah = textHeight(annotationLabel.stringValue, font: annotationFont, width: textW)
             annotationLabel.frame = NSRect(x: cellPad, y: y, width: textW, height: ah)
         }
-    }
 
-    /// [word-sync] Builds one persistent overlay pair per word in `wordHighlight`, positioned
-    /// over `label` -- called once
-    /// when this cell becomes the current word-synced line, not lazily per word. Both the lift
-    /// and the mask sweep are scheduled right here as native Core Animation animations with
-    /// each word's real absolute start time (converted from song-position milliseconds to
-    /// CACurrentMediaTime() using `nowSongMS`, this cell's song position as of right now) --
-    /// not a plain property set now plus a separately-triggered animation later. That split
-    /// turned out unreliable (the plain property set apparently wasn't consistently taking
-    /// effect before the layer was fully realized), where this way Core Animation's own fill
-    /// mode is simply what decides what a not-yet-started or already-finished word looks like,
-    /// for every word, with nothing left for this cell to poll or update per frame.
-    private func setupWordOverlays(wordHighlight: LyricWordHighlight, over label: NSTextField,
-                                   font: NSFont, nowSongMS: TimeInterval, fadeIn: Bool) {
-        let textW = bounds.width - 2 * cellPad
-        guard textW > 0 else { return }
-
-        let nowMediaTime = CACurrentMediaTime()
-        frozenAtSongMS = isPlaying ? nil : nowSongMS
-
-        let spans = wordHighlight.wordSpans.flatMap {
-            splitAcrossRows($0, in: wordHighlight.displayedText, font: font, width: textW, alignment: label.alignment)
+        // [word-sync] The line layers follow their labels; a new width needs a new text layout.
+        if wordOverlays.contains(where: { $0.layoutWidth != textW }) {
+            rebuildWordOverlays(nowSongMS: lastSongMS)
         }
-        for span in spans {
-            guard let rect = wordRect(for: span.charRange, in: wordHighlight.displayedText, font: font,
-                                      width: textW, alignment: label.alignment)
-            else { continue }   // only a genuinely empty/invalid range at this point
-
-            let container = FlippedView(frame: NSRect(x: label.frame.minX + rect.minX,
-                                                   y: label.frame.minY + rect.minY,
-                                                   width: rect.width, height: rect.height))
-            container.wantsLayer = true
-            addSubview(container)
-            if !isPlaying {
-                // Hold this word (and its sublayers' animations) at the instant they were
-                // scheduled against, i.e. exactly how it looks at nowSongMS.
-                container.layer?.speed = 0
-                container.layer?.timeOffset = nowMediaTime
-            }
-
-            let wordBeginMediaTime = nowMediaTime + (span.startTimeMS - nowSongMS) / 1000.0
-
-            // Held words animate letter by letter instead of as one unit.
-            if span.isHeld,
-               setupEmphasizedWord(span: span, container: container, wordRect: rect,
-                                   displayedText: wordHighlight.displayedText, font: font, textW: textW,
-                                   alignment: label.alignment, wordBeginMediaTime: wordBeginMediaTime,
-                                   fadeIn: fadeIn) {
-                wordOverlays.append(container)
-                continue
-            }
-
-            let grey = NSTextField(labelWithString: span.text)
-            configureWordLabel(grey, font: font)
-            grey.textColor = .white
-            grey.wantsLayer = true
-            grey.alphaValue = LyricWordHighlight.unsungAlpha
-            grey.frame = NSRect(origin: .zero, size: rect.size)
-            container.addSubview(grey)
-            if fadeIn {
-                // The cell takes a moment to brighten as the line takes focus. Dimming to
-                // unsung over the same time keeps the line from visibly darkening first.
-                let dim = CABasicAnimation(keyPath: "opacity")
-                dim.fromValue = 1.0
-                dim.toValue = LyricWordHighlight.unsungAlpha
-                dim.duration = Self.focusFadeDuration
-                dim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                grey.layer?.add(dim, forKey: "unsungDim")
-            }
-
-            let white = NSTextField(labelWithString: span.text)
-            configureWordLabel(white, font: font)
-            white.textColor = .white
-            white.frame = NSRect(origin: .zero, size: rect.size)
-            white.wantsLayer = true
-            container.addSubview(white)
-
-            // A soft-edged gradient band that slides across a FIXED-width mask, rather than a
-            // hard-edged solid fill growing in width. The band's width (in points) stays
-            // constant regardless of the word's own width, and it's defined to fully exit the
-            // visible [0,1] range by the time the sweep finishes -- so the soft edge only ever
-            // appears at the live transition, never left behind as a permanent fade on an
-            // already-fully-revealed word (locations stay within the layer's own bounds since
-            // CAGradientLayer extends the first/last color beyond the first/last stop, so a
-            // stop outside [0,1] just means that color fills the rest of the visible layer).
-            let featherPoints: CGFloat = 10 * lyricScale
-            let featherFrac = min(0.4, featherPoints / max(rect.width, 1))
-            let mask = CAGradientLayer()
-            mask.colors = [NSColor.white.cgColor, NSColor.clear.cgColor]
-            mask.locations = [-featherFrac as NSNumber, 0 as NSNumber]
-            mask.startPoint = CGPoint(x: 0, y: 0.5)
-            mask.endPoint = CGPoint(x: 1, y: 0.5)
-            mask.anchorPoint = .zero
-            mask.bounds = CGRect(x: 0, y: 0, width: rect.width, height: rect.height)
-            white.layer?.mask = mask
-
-            // Lift into place once, right as this word starts being sung (traced live off Apple
-            // Music's own fullscreen lyrics: a `transform` spring per word, not one for the
-            // whole line). Mass 1 / stiffness 14 / damping 7 -- dampingRatio ~0.94, settles in
-            // ~2.3s, much floatier than the line-scroll spring (mass 1/stiffness 100/damping 18).
-            let lift = CASpringAnimation(keyPath: "transform.translation.y")
-            lift.mass = 1
-            lift.stiffness = 14
-            lift.damping = 7
-            lift.initialVelocity = 0
-            lift.fromValue = 0.0
-            lift.toValue = -Self.wordLiftOffset
-            lift.beginTime = wordBeginMediaTime
-            lift.duration = lift.settlingDuration
-            lift.fillMode = .both
-            lift.isRemovedOnCompletion = false
-            container.layer?.add(lift, forKey: "wordLift")
-
-            // Sweep left-to-right over the word's own real sung duration, linear -- the soft
-            // band's two stops move together (constant gap = featherFrac), matching Apple's own
-            // bounds.size/position.x reveal in spirit (a literal sweep through the glyph
-            // shapes) but with a softened boundary instead of a hard cutoff.
-            let sweep = CABasicAnimation(keyPath: "locations")
-            sweep.fromValue = [-featherFrac, 0] as [NSNumber]
-            sweep.toValue = [1, 1 + featherFrac] as [NSNumber]
-            sweep.beginTime = wordBeginMediaTime
-            sweep.duration = max(span.durationMS / 1000.0, 0.001)
-            sweep.timingFunction = CAMediaTimingFunction(name: .linear)
-            sweep.fillMode = .both
-            sweep.isRemovedOnCompletion = false
-            mask.add(sweep, forKey: "wordSweep")
-
-            wordOverlays.append(container)
+        for host in wordOverlays {
+            host.frame = (host.isAnnotation ? annotationLabel : primaryLabel).frame
         }
     }
 
-    /// [word-sync] Freezes the word animations in place on pause and lets them carry on from
-    /// there on resume. The overlays are only rebuilt after a seek: recreating them for an
-    /// ordinary pause is visible as a flicker/jump.
+    /// [word-sync] Builds LyricsX's line renderer over each word-synced label (the lyric, and its
+    /// bracketed aside when that is split out). The label's own text is drawn transparent (see
+    /// `updateWordHighlight`) and keeps sizing the row; the layer draws the words, the sung sweep
+    /// and the syllable lift, and is advanced from the song position every frame.
+    private func buildWordOverlays(nowSongMS: TimeInterval) {
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let pieces: [(LyricWordHighlight?, NSTextField, NSFont, Bool)] = [
+            (wordHighlight, primaryLabel, primaryFont, false),
+            (annotationHighlight, annotationLabel, annotationFont, true),
+        ]
+        for (highlight, label, font, isAnnotation) in pieces {
+            guard let highlight, label.frame.width > 0,
+                  let host = LyricWordSyncHost(highlight: highlight, isAnnotation: isAnnotation, font: font,
+                                               alignment: label.alignment, width: label.frame.width,
+                                               contentsScale: scale)
+            else { continue }
+            host.frame = label.frame
+            // Above the label (which is transparent while a layer draws the line).
+            addSubview(host, positioned: .above, relativeTo: label)
+            host.setHighlighted(lastIsCurrentLine, animated: false)
+            host.update(songTimeMS: nowSongMS, isPlaying: isPlaying)
+            wordOverlays.append(host)
+        }
+    }
+
+    /// [word-sync] Tells the layers whether playback is running. They are advanced by the
+    /// display-link tick while it is; on a pause, or a seek while paused, one frame is rendered
+    /// here so the line shows where the song is (and the layers stop their own sweep clock).
     func syncWordPlayback(isPlaying: Bool, time: TimeInterval) {
         let playStateChanged = isPlaying != self.isPlaying
         self.isPlaying = isPlaying
+        lastSongMS = time
         guard !wordOverlays.isEmpty else { return }
-
-        // The song clock is re-read from the player around pause/resume, so small differences
-        // are expected and aren't a seek.
-        let seeked = frozenAtSongMS.map { abs($0 - time) > 500 } ?? false
-
-        if !isPlaying {
-            if playStateChanged {
-                frozenAtSongMS = time
-                for layer in wordOverlays.compactMap(\.layer) {
-                    let pausedAt = layer.convertTime(CACurrentMediaTime(), from: nil)
-                    layer.speed = 0
-                    layer.timeOffset = pausedAt
-                }
-            } else if seeked {
-                rebuildWordOverlays(nowSongMS: time)
-            }
-        } else if playStateChanged {
-            if seeked {
-                rebuildWordOverlays(nowSongMS: time)
-            } else {
-                for layer in wordOverlays.compactMap(\.layer) {
-                    let pausedAt = layer.timeOffset
-                    layer.speed = 1
-                    layer.timeOffset = 0
-                    layer.beginTime = 0
-                    layer.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) - pausedAt
-                }
-                frozenAtSongMS = nil
-            }
+        if !isPlaying || playStateChanged {
+            for host in wordOverlays { host.update(songTimeMS: time, isPlaying: isPlaying) }
         }
     }
 
-    private func rebuildWordOverlays(nowSongMS: TimeInterval, fadeIn: Bool = false) {
+    private func rebuildWordOverlays(nowSongMS: TimeInterval) {
         let texts = wordOverlaysBuiltForText
         clearWordOverlays()
         wordOverlaysBuiltForText = texts
-        if let wordHighlight {
-            setupWordOverlays(wordHighlight: wordHighlight, over: primaryLabel,
-                              font: primaryFont, nowSongMS: nowSongMS, fadeIn: fadeIn)
-        }
-        if let annotationHighlight {
-            setupWordOverlays(wordHighlight: annotationHighlight, over: annotationLabel,
-                              font: annotationFont, nowSongMS: nowSongMS, fadeIn: fadeIn)
-        }
-    }
-
-    /// [word-sync] Per-letter emphasis for a held word. Returns false (building nothing) when the
-    /// word's letters can't be located, so the caller falls back to the plain per-word overlay.
-    ///
-    /// Structure: `container` (the word) holds a grey host and a white host; the white host carries
-    /// the word-level sweep mask, so the sweep stays linear across the whole word. Inside each host
-    /// every letter has its own small view, centred on that letter, so its scale pivots on the letter;
-    /// each letter view contains a full-word label with only that letter visible (the others are
-    /// clear), which keeps the glyph exactly where the word label would draw it. The lift and swell
-    /// are scheduled once per letter, on both the grey and the white copy.
-    private func setupEmphasizedWord(span: LyricWordHighlight.WordSpan, container: NSView, wordRect rect: NSRect,
-                                     displayedText: String, font: NSFont, textW: CGFloat,
-                                     alignment: NSTextAlignment, wordBeginMediaTime: CFTimeInterval,
-                                     fadeIn: Bool) -> Bool {
-        let characters = Array(span.text)
-        var letters: [(index: Int, rect: NSRect)] = []
-        for (offset, character) in characters.enumerated() where !character.isWhitespace {
-            let start = span.charRange.lowerBound + offset
-            guard let charRect = wordRect(for: start..<(start + 1), in: displayedText, font: font,
-                                          width: textW, alignment: alignment) else { continue }
-            letters.append((offset, charRect))
-        }
-        guard !letters.isEmpty else { return false }
-
-        let greyHost = FlippedView(frame: NSRect(origin: .zero, size: rect.size))
-        greyHost.wantsLayer = true
-        greyHost.alphaValue = LyricWordHighlight.unsungAlpha
-        container.addSubview(greyHost)
-        let whiteHost = FlippedView(frame: NSRect(origin: .zero, size: rect.size))
-        whiteHost.wantsLayer = true
-        container.addSubview(whiteHost)
-
-        if fadeIn {
-            let dim = CABasicAnimation(keyPath: "opacity")
-            dim.fromValue = 1.0
-            dim.toValue = LyricWordHighlight.unsungAlpha
-            dim.duration = Self.focusFadeDuration
-            dim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            greyHost.layer?.add(dim, forKey: "unsungDim")
-        }
-
-        // Same soft-edged sweep as a normal word, on the white host as a whole.
-        let featherPoints: CGFloat = 10 * lyricScale
-        let featherFrac = min(0.4, featherPoints / max(rect.width, 1))
-        let mask = CAGradientLayer()
-        mask.colors = [NSColor.white.cgColor, NSColor.clear.cgColor]
-        mask.locations = [-featherFrac as NSNumber, 0 as NSNumber]
-        mask.startPoint = CGPoint(x: 0, y: 0.5)
-        mask.endPoint = CGPoint(x: 1, y: 0.5)
-        mask.anchorPoint = .zero
-        mask.bounds = CGRect(x: 0, y: 0, width: rect.width, height: rect.height)
-        whiteHost.layer?.mask = mask
-        let sweep = CABasicAnimation(keyPath: "locations")
-        sweep.fromValue = [-featherFrac, 0] as [NSNumber]
-        sweep.toValue = [1, 1 + featherFrac] as [NSNumber]
-        sweep.beginTime = wordBeginMediaTime
-        sweep.duration = max(span.durationMS / 1000.0, 0.001)
-        sweep.timingFunction = CAMediaTimingFunction(name: .linear)
-        sweep.fillMode = .both
-        sweep.isRemovedOnCompletion = false
-        mask.add(sweep, forKey: "wordSweep")
-
-        let durationSeconds = span.durationMS / 1000.0
-        let stagger = letters.count > 1
-            ? min(Self.emphasisStaggerSpan, durationSeconds * Self.emphasisStaggerSpanMaxFraction) / Double(letters.count - 1)
-            : 0
-
-        for (order, letter) in letters.enumerated() {
-            let relative = NSRect(x: letter.rect.minX - rect.minX, y: letter.rect.minY - rect.minY,
-                                  width: letter.rect.width, height: letter.rect.height)
-            let attributed = NSMutableAttributedString(string: span.text, attributes: [
-                .font: font, .foregroundColor: NSColor.clear
-            ])
-            // Only this letter is visible. NSRange works in UTF-16, so convert from the Character offset.
-            let utf16Start = String(characters[..<letter.index]).utf16.count
-            let utf16Length = String(characters[letter.index]).utf16.count
-            attributed.addAttribute(.foregroundColor, value: NSColor.white,
-                                    range: NSRange(location: utf16Start, length: utf16Length))
-
-            let begin = wordBeginMediaTime + Self.emphasisFirstLetterDelay + Double(order) * stagger
-            for host in [greyHost, whiteHost] {
-                let letterView = FlippedView(frame: relative)
-                letterView.wantsLayer = true
-                let label = NSTextField(labelWithString: span.text)
-                configureWordLabel(label, font: font)
-                label.attributedStringValue = attributed
-                label.frame = NSRect(x: -relative.minX, y: -relative.minY, width: rect.width, height: rect.height)
-                letterView.addSubview(label)
-                host.addSubview(letterView)
-
-                // Lift and swell are one spring on the whole transform, because a layer-backed
-                // NSView's layer is anchored at its top-left corner, not its centre: a plain
-                // scale would grow the letter down and to the right. The scale is made about the
-                // letter's centre here instead, so it swells in place.
-                var settled = CATransform3DIdentity
-                settled.m11 = Self.emphasisScale
-                settled.m22 = Self.emphasisScale
-                settled.m41 = relative.width / 2 * (1 - Self.emphasisScale)
-                settled.m42 = relative.height / 2 * (1 - Self.emphasisScale) - Self.emphasisLift
-                let emphasis = CASpringAnimation(keyPath: "transform")
-                emphasis.mass = 1
-                emphasis.stiffness = Self.emphasisSpringStiffness
-                emphasis.damping = Self.emphasisSpringDamping
-                emphasis.initialVelocity = 0
-                emphasis.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
-                emphasis.toValue = NSValue(caTransform3D: settled)
-                emphasis.beginTime = begin
-                emphasis.duration = emphasis.settlingDuration
-                emphasis.fillMode = .both
-                emphasis.isRemovedOnCompletion = false
-                letterView.layer?.add(emphasis, forKey: "letterEmphasis")
-            }
-        }
-        return true
-    }
-
-    private func configureWordLabel(_ label: NSTextField, font: NSFont) {
-        label.font = font
-        label.isBezeled = false
-        label.drawsBackground = false
-        label.isEditable = false
-        label.isSelectable = false
-        label.lineBreakMode = .byClipping
-        label.usesSingleLineMode = true
+        buildWordOverlays(nowSongMS: nowSongMS)
     }
 
     /// Drops the word overlays so the next `configure` builds them again from the new timings.
@@ -646,22 +281,24 @@ class LyricCellView: NSView {
         wordOverlaysBuiltForText = nil
     }
 
-    /// [word-sync] Sets each highlighted label's base string (every word's own range made transparent --
-    /// see LyricWordHighlight.baseAttributedString) once. No-op unless this cell is the active
-    /// line and has word timings; a no-op on repeat calls too, since the base string doesn't
-    /// change as time passes -- everything time-dependent is handled by the per-word Core
-    /// Animation animations scheduled in setupWordOverlays, not by polling here.
+    /// [word-sync] Makes each highlighted label's own text transparent once (the layers draw the
+    /// words; the label keeps sizing the row), then advances the layers to `time`. Called every
+    /// display frame while a word-synced line is playing.
     func updateWordHighlight(time: TimeInterval) {
-        guard hasWordHighlight, lastHighlightSignature == nil else { return }
-        lastHighlightSignature = 0
-        if let wordHighlight {
-            primaryLabel.attributedStringValue = wordHighlight.baseAttributedString(font: primaryFont,
-                                                                                    alignment: primaryLabel.alignment)
+        lastSongMS = time
+        guard hasWordHighlight else { return }
+        if lastHighlightSignature == nil {
+            lastHighlightSignature = 0
+            if let wordHighlight {
+                primaryLabel.attributedStringValue = wordHighlight.baseAttributedString(font: primaryFont,
+                                                                                        alignment: primaryLabel.alignment)
+            }
+            if let annotationHighlight {
+                annotationLabel.attributedStringValue = annotationHighlight.baseAttributedString(font: annotationFont,
+                                                                                                 alignment: annotationLabel.alignment)
+            }
         }
-        if let annotationHighlight {
-            annotationLabel.attributedStringValue = annotationHighlight.baseAttributedString(font: annotationFont,
-                                                                                             alignment: annotationLabel.alignment)
-        }
+        for host in wordOverlays { host.update(songTimeMS: time, isPlaying: isPlaying) }
     }
 
     // MARK: Translation tuck / untuck
@@ -788,14 +425,16 @@ class LyricCellView: NSView {
         // function) -- primaryLabel.frame isn't updated to this call's correct value until
         // then. Unsung words sit exactly where the plain text was and rise from there, so
         // building them as the line takes focus doesn't make it dip.
+        // Only timing the line renderer can use counts: otherwise the plain label stays as it is.
         wordHighlight = LyricWordHighlight(wordTimings: wordTimings, fullText: primaryText,
                                            displayedText: primaryLabel.stringValue,
                                            searchFromEnd: annotationPosition == .above)
+            .flatMap { $0.synchronizedTiming() != nil ? $0 : nil }
         annotationHighlight = annotationPosition.flatMap { position in
             LyricWordHighlight(wordTimings: wordTimings, fullText: primaryText,
                                displayedText: annotationLabel.stringValue,
                                searchFromEnd: position == .below)
-        }
+        }.flatMap { $0.synchronizedTiming() != nil ? $0 : nil }
         // Only lines being sung get per-word layers; a line that just finished keeps its own
         // while it fades out. Everything else is plain text, dimmed by the cell like any other
         // lyric -- unsung grey on top of that left upcoming lines nearly invisible, and layers
@@ -815,6 +454,11 @@ class LyricCellView: NSView {
         let targetAlpha: CGFloat = (isLastLine || isPastLine) ? 0 : (isCurrentLine ? 1.0 : 0.35)
         let focusChanged = isCurrentLine != lastIsCurrentLine
         lastIsCurrentLine = isCurrentLine
+        // A line that stops being current fades its sung sweep out; one that becomes current again
+        // (a seek back) starts from an empty sweep.
+        for host in wordOverlays where host.isHighlighted != isCurrentLine {
+            host.setHighlighted(isCurrentLine, animated: !skipAnimations)
+        }
 
         let fromRadius = lastBlurRadius
         lastBlurRadius = blurRadius
@@ -871,7 +515,7 @@ class LyricCellView: NSView {
             // them built would stop a later refresh from trying again.
             if wordOverlaysBuiltForText != texts, bounds.width > 0 {
                 wordOverlaysBuiltForText = texts
-                rebuildWordOverlays(nowSongMS: currentTimeMS, fadeIn: focusChanged && isCurrentLine && isPlaying)
+                rebuildWordOverlays(nowSongMS: currentTimeMS)
             }
         }
     }

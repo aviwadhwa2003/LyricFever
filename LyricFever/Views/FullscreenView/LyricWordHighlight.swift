@@ -2,28 +2,14 @@
 //  LyricWordHighlight.swift
 //  Lyric Fever
 //
-//  Word-by-word ("karaoke wipe") highlighting for the fullscreen lyrics' active line, for
-//  providers that supply per-word timings (QQMusic, Kugou, LRCLIB — see LyricLine.wordTimings).
+//  Word timing for the fullscreen lyrics' active line, for providers that supply per-word
+//  timings (QQMusic, Kugou, LRCLIB -- see LyricLine.wordTimings).
 //
-//  Modeled directly off Apple Music's own fullscreen lyrics, traced live via lldb against
-//  -[CALayer addAnimation:forKey:]: each word gets its own layer that (a) reveals its text
-//  left-to-right via a growing mask (bounds.size/position.x, linear easing, duration = that
-//  word's real sung duration -- a literal sweep through the glyph shapes, not a color/alpha
-//  fade) and (b) lifts into place once via a soft spring (mass 1, stiffness 14, damping 7)
-//  when it starts being sung.
+//  This file maps a line's words onto the text the cell actually shows (the whole line, or the
+//  main lyric / bracketed aside split out of it) and hands them to LyricsX's CALayer line renderer
+//  (LyricsXWordSync/, hosted by LyricWordSyncHost) as `SynchronizedTextTiming`.
 //
-//  Held words (see WordSpan.isHeld) get Apple Music's per-letter emphasis on top: each letter
-//  springs up and swells slightly on its own delay, a wave that runs ahead of the sweep (see
-//  setupEmphasizedWord in LyricsNSScrollView.swift; values measured off a screen recording).
-//
-//  Every word in the line gets this treatment from the moment the line becomes current, not
-//  just the one word currently sweeping: the not-yet-sung ones sit grey, already at the lift's
-//  starting (slightly lower) position, so there's nothing to pop into existence when a word
-//  actually starts -- it's already there, and just continues the same motion it was always
-//  going to make.
-//
-//  Everything specific to this feature lives here, so the hooks in LyricsNSScrollView.swift and
-//  FullscreenView.swift are just a few lines each (tagged "[word-sync]").
+//  The hooks in LyricsNSScrollView.swift and FullscreenView.swift are tagged "[word-sync]".
 //
 
 #if os(macOS)
@@ -31,43 +17,12 @@ import AppKit
 
 /// One word's placement in time.
 struct LyricWordHighlight {
-    /// How dim not-yet-sung text is, relative to fully sung (1.0).
-    /// Measured off Apple Music's active line: unsung text sits at ~0.75-0.8 of fully sung.
-    static let unsungAlpha: CGFloat = 0.78
-
-    /// A word counts as held, and gets the per-letter emphasis, when it is sung for at least this
-    /// long (ms). Apple Music emphasised a word swept over ~0.9s and left one swept over ~0.8s alone.
-    static let heldMinDurationMS: TimeInterval = 800
-    /// A word of Chinese, Japanese or Korean characters also has to be slow per character, since a
-    /// word of several characters sung at an even pace is just a normal word. Apple Music left
-    /// a four-syllable word sung at ~0.2s a syllable alone and emphasised a three-syllable one
-    /// sung at ~0.3s a syllable.
-    static let heldMinPerCharacterMS: TimeInterval = 300
-
     struct WordSpan {
         let text: String
         /// Character-offset range into `displayedText`.
         let charRange: Range<Int>
         let startTimeMS: TimeInterval
         let durationMS: TimeInterval
-
-        /// Whether this word is held long enough for the per-letter emphasis.
-        var isHeld: Bool {
-            let characters = text.filter { !$0.isWhitespace }
-            guard !characters.isEmpty, durationMS >= LyricWordHighlight.heldMinDurationMS else { return false }
-            guard characters.unicodeScalars.contains(where: Self.isCJK) else { return true }
-            return durationMS / Double(characters.count) >= LyricWordHighlight.heldMinPerCharacterMS
-        }
-
-        private static func isCJK(_ scalar: Unicode.Scalar) -> Bool {
-            switch scalar.value {
-            case 0x1100...0x11FF, 0x3040...0x30FF, 0x3130...0x318F, 0x3400...0x4DBF,
-                 0x4E00...0x9FFF, 0xAC00...0xD7AF, 0xF900...0xFAFF:
-                return true
-            default:
-                return false
-            }
-        }
     }
 
     let displayedText: String
@@ -126,12 +81,20 @@ struct LyricWordHighlight {
         self.displayedText = displayedText
     }
 
-    /// Linear 0...1 sweep progress through `wordSpans[index]` at `time`. 0 before it starts,
-    /// 1 once it's finished.
-    func progress(forWordAt index: Int, time: TimeInterval) -> Double {
-        let span = wordSpans[index]
-        guard span.durationMS > 0 else { return time >= span.startTimeMS ? 1 : 0 }
-        return min(max((time - span.startTimeMS) / span.durationMS, 0), 1)
+    /// When the first word starts (song position, ms): the zero of the line's own clock.
+    var lineStartMS: TimeInterval { wordSpans.first?.startTimeMS ?? 0 }
+
+    /// The words in the form LyricsX's line renderer takes: character ranges into `displayedText`
+    /// and times in seconds from `lineStartMS`. Nil when they don't form valid timing (overlapping
+    /// or out-of-range words), which would make the renderer light the line as one block.
+    func synchronizedTiming() -> AppleMusicLyrics.SynchronizedTextTiming? {
+        let origin = lineStartMS
+        let words = wordSpans.map { span -> AppleMusicLyrics.SynchronizedTextTiming.Word in
+            let start = (span.startTimeMS - origin) / 1000
+            return .init(characterRange: span.charRange, timeRange: start ..< (start + max(span.durationMS, 0) / 1000))
+        }
+        let timing = AppleMusicLyrics.SynchronizedTextTiming(words: words)
+        return timing.isValid(forCharacterCount: displayedText.count) ? timing : nil
     }
 
     /// `displayedText` with every word's own range made fully transparent -- every word gets
