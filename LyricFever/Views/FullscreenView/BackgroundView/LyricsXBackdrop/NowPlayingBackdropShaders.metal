@@ -257,13 +257,19 @@ fragment float4 nowPlayingPinchFragment(
     float3 graded = nowPlayingGradeColor(color, uniforms.colorGrading);
     color = mix(color, graded, uniforms.colorGrading.mix);
 
-    // Added for Lyric Fever (not in LyricsX): keep the white lyrics readable whatever the cover.
-    // The relative luminance is compressed in linear light so it can never rise above 0.165, which
-    // is 4.8:1 against white text. Colours below the knee are untouched, so dark art keeps its
-    // look; bright art is brought down smoothly with its hue.
+    // Added for Lyric Fever (not in LyricsX), replacing Apple's colour grade: a mild contrast
+    // curve about a mid grey, so the soft shapes of the backdrop stand out from each other.
+    const float contrastPivot = 0.42, contrast = 1.25;
+    color = clamp((color - contrastPivot) * contrast + contrastPivot, 0.0, 1.0);
+
+    // Also added for Lyric Fever: keep the white lyrics readable whatever the cover. The relative
+    // luminance is compressed in linear light so it can never rise above 0.26, which is 3.4:1
+    // against white text (the 3:1 that large bold text needs). Colours below the knee are
+    // untouched, so ordinary art keeps its look; very bright art is brought down smoothly with
+    // its hue.
     float3 linearColor = pow(max(color, 0.0), 2.2);
     float luminance = dot(linearColor, float3(0.2126, 0.7152, 0.0722));
-    const float knee = 0.08, ceiling = 0.165;
+    const float knee = 0.14, ceiling = 0.26;
     float target = luminance <= knee ? luminance
         : knee + (ceiling - knee) * (1.0 - exp(-(luminance - knee) / (ceiling - knee)));
     linearColor *= luminance > 1e-5 ? target / luminance : 1.0;
