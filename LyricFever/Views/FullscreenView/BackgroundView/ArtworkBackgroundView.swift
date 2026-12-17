@@ -32,6 +32,9 @@ final class ArtworkBackgroundHostView: NSView {
     private var artworkGeneration: UInt64 = 0
     private var currentTexture: (texture: MTLTexture, luminosity: Float)?
     private var isPlaying = false
+    /// Whether the window was visible at the last look, to notice it becoming visible again.
+    private var wasVisible = false
+    private var hasReceivedArtwork = false
     private var occlusionObserver: NSObjectProtocol?
 
     init() {
@@ -62,9 +65,14 @@ final class ArtworkBackgroundHostView: NSView {
         let wasContinuous = isContinuous
         self.isPlaying = isPlaying
         updateRenderingState()
-        if artwork !== self.artwork {
+        if artwork !== self.artwork || !hasReceivedArtwork {
+            // A new view (the window was just opened) has nothing to show yet, and preparing a 128pt
+            // texture is quick, so the first cover is loaded before the first frame: no grey frame
+            // that then jumps to the cover's colours.
+            let firstLoad = !hasReceivedArtwork
+            hasReceivedArtwork = true
             self.artwork = artwork
-            loadArtwork(artwork)
+            loadArtwork(artwork, synchronously: firstLoad)
         } else if wasContinuous, !isContinuous {
             snapToCurrentArtwork()
         }
@@ -76,7 +84,7 @@ final class ArtworkBackgroundHostView: NSView {
         (window?.occlusionState.contains(.visible) ?? false) && isPlaying
     }
 
-    private func loadArtwork(_ image: NSImage?) {
+    private func loadArtwork(_ image: NSImage?, synchronously: Bool = false) {
         artworkGeneration &+= 1
         let generation = artworkGeneration
         guard let image, let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil), let textureLoader else {
@@ -92,22 +100,34 @@ final class ArtworkBackgroundHostView: NSView {
             .textureStorageMode: NSNumber(value: MTLStorageMode.private.rawValue),
             .textureUsage: NSNumber(value: MTLTextureUsage.shaderRead.rawValue),
         ]
+        func prepare() -> (prepared: Backdrop.PreparedArtworkBackdrop, texture: MTLTexture)? {
+            guard let prepared = Backdrop.ArtworkBackdropImageProcessor.prepare(cgImage, maximumDimension: dimension),
+                  let texture = try? textureLoader.newTexture(cgImage: prepared.image, options: options)
+            else { return nil }
+            return (prepared, texture)
+        }
+        func apply(_ result: (prepared: Backdrop.PreparedArtworkBackdrop, texture: MTLTexture)?, animated: Bool) {
+            if let result {
+                currentTexture = (result.texture, result.prepared.averageLuminosity)
+                // A paused clock would hold a cross-fade at its first frame, so a paused view
+                // cuts straight to the new cover (LyricsX does the same).
+                metalView?.setArtworkTexture(result.texture, averageLuminosity: result.prepared.averageLuminosity,
+                                             animated: animated)
+            } else {
+                currentTexture = nil
+                metalView?.setFallbackArtwork(animated: animated)
+            }
+        }
+        if synchronously {
+            apply(prepare(), animated: false)
+            return
+        }
         preparationQueue.async { [weak self] in
-            let prepared = Backdrop.ArtworkBackdropImageProcessor.prepare(cgImage, maximumDimension: dimension)
-            let texture = prepared.flatMap { try? textureLoader.newTexture(cgImage: $0.image, options: options) }
+            let result = prepare()
             DispatchQueue.main.async {
                 guard let self, self.artworkGeneration == generation else { return }
                 self.updateRenderingState()
-                if let prepared, let texture {
-                    self.currentTexture = (texture, prepared.averageLuminosity)
-                    // A paused clock would hold a cross-fade at its first frame, so a paused view
-                    // cuts straight to the new cover (LyricsX does the same).
-                    self.metalView?.setArtworkTexture(texture, averageLuminosity: prepared.averageLuminosity,
-                                                      animated: self.isContinuous)
-                } else {
-                    self.currentTexture = nil
-                    self.metalView?.setFallbackArtwork(animated: self.isContinuous)
-                }
+                apply(result, animated: self.isContinuous)
             }
         }
     }
@@ -127,7 +147,16 @@ final class ArtworkBackgroundHostView: NSView {
             Backdrop.ArtworkGradientRenderingPolicy.preferredFramesPerSecond(
                 screenMaximumFramesPerSecond: window?.screen?.maximumFramesPerSecond))
         metalView?.setRenderingState(isFrameRenderingAllowed: visible, isContinuousRenderingEnabled: visible && isPlaying)
-        if visible { metalView?.requestSingleFrame() }
+        if visible {
+            // The window has just (re)opened: show the latest cover as it is, with no cross-fade from
+            // whatever was last drawn before it closed (a fade can't run while the window is hidden),
+            // and draw it right away. Only when a cover is loaded: otherwise one is still on its way.
+            if !wasVisible, hasReceivedArtwork, currentTexture != nil || artwork == nil {
+                snapToCurrentArtwork()
+            }
+            metalView?.requestSingleFrame()
+        }
+        wasVisible = visible
     }
 
     override func viewDidMoveToWindow() {
