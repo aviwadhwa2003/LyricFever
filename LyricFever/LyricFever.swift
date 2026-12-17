@@ -345,7 +345,6 @@ struct LyricFever: App {
                     Task { @MainActor in
                         // Opens as a regular window; the green button (or ⌃⌘F) makes it full screen.
                         let window = NSApp.windows.first {$0.identifier?.rawValue == "fullscreen"}
-                        viewmodel.fullscreenScreen = window?.screen
                         viewmodel.fullscreenOnActiveSpace = window?.occlusionState.contains(.visible) ?? false
                         // Focused = the fullscreen window, or one of its own popovers/sheets, is the key window.
                         let isFocused: () -> Bool = {
@@ -357,11 +356,6 @@ struct LyricFever: App {
                             NotificationCenter.default.removeObserver(token)
                         }
                         viewmodel.fullscreenObserverTokens = [
-                            NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { _ in
-                                Task { @MainActor in
-                                    viewmodel.fullscreenScreen = window?.screen
-                                }
-                            },
                             // Any window changing key status: re-read once the hand-over (e.g. window to its
                             // popover) has finished, so it doesn't read as a gap in between.
                             NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { _ in
@@ -384,7 +378,6 @@ struct LyricFever: App {
                 .onDisappear {
                     NSApp.setActivationPolicy(.accessory)
                     viewmodel.fullscreen = false
-                    viewmodel.fullscreenScreen = nil
                     viewmodel.fullscreenOnActiveSpace = false
                     viewmodel.fullscreenIsFocused = false
                     for token in viewmodel.fullscreenObserverTokens {
