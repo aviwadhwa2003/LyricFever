@@ -79,7 +79,19 @@ private func textHeight(_ text: String, font: NSFont, width: CGFloat) -> CGFloat
     }
     let fullRowHeight = ceil(layoutManager.defaultLineHeight(for: font))
     // 2pt of slack: the label's own rounding can come out a point or two taller still.
-    return max(ceil(usedRect.height), ceil(lastRowTop + fullRowHeight), ceil(font.pointSize * 1.2)) + 2
+    return max(ceil(usedRect.height), ceil(lastRowTop + fullRowHeight), ceil(font.pointSize * 1.2),
+               labelHeight(text, font: font, width: width)) + 2
+}
+
+/// The height a label would ask for this text at this width. Its rows come out a point taller than
+/// TextKit's default line height (24 against 23 at 19.8pt), so a few wrapped rows add up to more than
+/// a frame sized from the layout manager, which would then leave out the last one.
+private func labelHeight(_ text: String, font: NSFont, width: CGFloat) -> CGFloat {
+    let cell = NSTextFieldCell(textCell: text)
+    cell.font = font
+    cell.wraps = true
+    cell.lineBreakMode = .byWordWrapping
+    return ceil(cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10_000)).height)
 }
 
 /// Total height for one lyric cell at the given cell width.
