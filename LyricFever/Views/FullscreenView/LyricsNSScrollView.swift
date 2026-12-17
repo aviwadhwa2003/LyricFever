@@ -185,6 +185,97 @@ class LyricCellView: NSView {
         }
     }
 
+    // MARK: Translation tuck / untuck
+
+    /// The translation as it was before a refresh, so it can be animated away if the refresh removes it.
+    struct TranslationSnapshot {
+        let text: String
+        let frame: NSRect
+        let alpha: CGFloat
+    }
+
+    func translationSnapshot() -> TranslationSnapshot? {
+        guard !translationLabel.isHidden, !translationLabel.stringValue.isEmpty else { return nil }
+        return TranslationSnapshot(text: translationLabel.stringValue, frame: translationLabel.frame,
+                                   alpha: translationLabel.alphaValue)
+    }
+
+    /// How the lines move when a translation is shown or hidden. Measured off Apple Music, the
+    /// lines leave at once and glide to a stop rather than starting from rest like a spring does:
+    /// about 17% of the way after 25ms, 63% after 125ms, 90% after 260ms, settled by 0.5s. This
+    /// cubic bezier over 0.6s fits those samples (and those of hiding) to within a few percent.
+    static func tuckSpring(keyPath: String, from: CGFloat) -> CABasicAnimation {
+        let anim = CABasicAnimation(keyPath: keyPath)
+        anim.fromValue = from
+        anim.toValue = 0.0
+        anim.isAdditive = true
+        anim.duration = 0.6
+        anim.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 1.0, 0.5, 1.0)
+        anim.fillMode = .backwards
+        anim.isRemovedOnCompletion = true
+        return anim
+    }
+
+    /// Animates this cell's translation appearing or disappearing, once the refresh has run.
+    /// A translation coming in fades in over 0.2s while dropping into place from behind the
+    /// lyric; one going away fades out in 0.08s while tucking up into it.
+    func animateTranslationChange(from old: TranslationSnapshot?) {
+        let nowShown = !translationLabel.isHidden && !translationLabel.stringValue.isEmpty
+        switch (old != nil, nowShown) {
+        case (false, true):
+            translationLabel.wantsLayer = true
+            guard let layer = translationLabel.layer else { return }
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.0
+            fade.duration = 0.2
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            fade.fillMode = .backwards
+            layer.add(fade, forKey: "translationFade")
+            layer.add(Self.tuckSpring(keyPath: "transform.translation.y", from: -18 * lyricScale),
+                      forKey: "translationTuck")
+        case (true, false):
+            guard let old else { return }
+            let ghost = NSTextField(labelWithString: old.text)
+            ghost.font = translationFont
+            ghost.textColor = translationLabel.textColor
+            ghost.alphaValue = old.alpha
+            ghost.maximumNumberOfLines = 0
+            ghost.lineBreakMode = .byWordWrapping
+            ghost.frame = old.frame
+            ghost.wantsLayer = true
+            // Behind the lyric, so it reads as tucking into it.
+            addSubview(ghost, positioned: .below, relativeTo: primaryLabel)
+            guard let layer = ghost.layer else { ghost.removeFromSuperview(); return }
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { [weak ghost] in ghost?.removeFromSuperview() }
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = Float(old.alpha)
+            fade.toValue = 0.0
+            fade.duration = 0.08
+            fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            fade.fillMode = .forwards
+            fade.isRemovedOnCompletion = false
+            layer.add(fade, forKey: "ghostFade")
+            let rise = CABasicAnimation(keyPath: "transform.translation.y")
+            rise.fromValue = 0.0
+            rise.toValue = -8 * lyricScale
+            rise.duration = 0.08
+            rise.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            rise.fillMode = .forwards
+            rise.isRemovedOnCompletion = false
+            layer.add(rise, forKey: "ghostRise")
+            CATransaction.commit()
+            ghost.alphaValue = 0   // model value: stays invisible if the animation is ever dropped
+        default:
+            break
+        }
+    }
+
+    /// Vertical centre of the lyric itself (any leading aside and the main text), without the
+    /// translation or a trailing aside under it. The line is anchored by this, so showing or hiding
+    /// a translation leaves the lyric where it is and only moves what is below it.
+    var anchorMidY: CGFloat { (primaryLabel.frame.maxY + cellPad) / 2 }
+
     func configure(primaryText: String, translationText: String?,
                    isCurrentLine: Bool, isLastLine: Bool, isPastLine: Bool,
                    blurRadius: CGFloat, animationDelay: Double = 0,
@@ -512,6 +603,19 @@ struct LyricsNSScrollView: NSViewRepresentable {
         // Capture before prevIndex is updated so we know if the index itself moved.
         let indexJustChanged = currentIndex != c.prevIndex && currentIndex != nil
 
+        // Showing or hiding the translations (nothing else changing): remember where every line is
+        // and what its translation looked like, to animate from once they have been laid out again.
+        let translationToggled = !lyricsChanged && !scaleChanged && !indexBecameValid
+            && currentIndex != nil && currentIndex == c.prevIndex
+            && translatedLyric.isEmpty != c.prevTranslated.isEmpty
+        var tuckBefore: (originY: CGFloat, tops: [CGFloat], snapshots: [LyricCellView.TranslationSnapshot?])?
+        if translationToggled {
+            c.documentView.layoutSubtreeIfNeeded()
+            let cells = c.documentView.lyricViews
+            tuckBefore = (c.scrollView.contentView.bounds.origin.y, cells.map { $0.frame.minY },
+                          cells.map { $0.translationSnapshot() })
+        }
+
         if needsRefresh {
             c.prevIndex             = currentIndex
             c.prevIndexWasNil       = currentIndex == nil
@@ -531,6 +635,21 @@ struct LyricsNSScrollView: NSViewRepresentable {
         if layoutOnlyChange, let idx = currentIndex {
             c.documentView.layoutSubtreeIfNeeded()
             scrollToCenter(coordinator: c, index: idx, animated: false)
+
+            if let before = tuckBefore, before.tops.count == c.documentView.lyricViews.count {
+                // The lyric stays put; every line below glides from where it was to where it is
+                // now (and every translation fades in or tucks away), instead of snapping.
+                let newOrigin = c.scrollView.contentView.bounds.origin.y
+                let cells = c.documentView.lyricViews
+                for (i, cell) in cells.enumerated() {
+                    cell.animateTranslationChange(from: before.snapshots[i])
+                    guard abs(i - idx) <= 20, let layer = cell.layer else { continue }
+                    let delta = (before.tops[i] - before.originY) - (cell.frame.minY - newOrigin)
+                    guard abs(delta) > 0.5 else { continue }
+                    layer.add(LyricCellView.tuckSpring(keyPath: "transform.translation.y", from: delta),
+                              forKey: "tuckTranslation")
+                }
+            }
         }
 
         // Scroll after layout has settled.
@@ -565,18 +684,18 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 if !self.romanizedLyrics.isEmpty              { primaryText = self.romanizedLyrics[0] }
                 else if !self.chineseConversionLyrics.isEmpty { primaryText = self.chineseConversionLyrics[0] }
                 else                                          { primaryText = first.words }
-                let translation: String? = (
-                    !self.translatedLyric.isEmpty
-                    && translationSourceText(for: first.words) != self.translatedLyric[0]) ? self.translatedLyric[0] : nil
-
                 var firstMain = primaryText
                 var firstAnnotation: String? = nil
+                var firstAnnotationAbove = false
                 if let extracted = extractBracketAnnotation(from: primaryText) {
                     firstMain = extracted.main
                     firstAnnotation = extracted.annotation
+                    firstAnnotationAbove = extracted.position == .above
                 }
 
-                let firstH   = rowHeight(primary: firstMain, translation: translation, annotation: firstAnnotation, cellWidth: docW)
+                // Anchored by the lyric itself, so the translation under it doesn't count.
+                let firstH   = rowHeight(primary: firstMain, translation: nil,
+                                         annotation: firstAnnotationAbove ? firstAnnotation : nil, cellWidth: docW)
                 let cellMidY = dv.topPadding + firstH / 2
                 let visH     = sv.contentView.bounds.height
                 let anchor   = (visH - 150) / 2
@@ -656,7 +775,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
         dv.layoutSubtreeIfNeeded()
 
         let cell  = dv.lyricViews[index]
-        let cellY = cell.frame.midY          // document-view coordinates (flipped, top-down)
+        let cellY = cell.frame.minY + cell.anchorMidY   // document-view coordinates (flipped, top-down)
         let visH  = sv.contentView.bounds.height
         let docH  = dv.frame.height
 
