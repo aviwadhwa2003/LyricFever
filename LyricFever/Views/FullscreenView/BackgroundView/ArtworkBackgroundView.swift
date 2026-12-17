@@ -30,6 +30,7 @@ final class ArtworkBackgroundHostView: NSView {
     private let preparationQueue = DispatchQueue(label: "ArtworkBackground.prepare", qos: .userInitiated)
     private var artwork: NSImage?
     private var artworkGeneration: UInt64 = 0
+    private var currentTexture: (texture: MTLTexture, luminosity: Float)?
     private var isPlaying = false
     private var occlusionObserver: NSObjectProtocol?
 
@@ -58,19 +59,29 @@ final class ArtworkBackgroundHostView: NSView {
     }
 
     func update(artwork: NSImage?, isPlaying: Bool) {
+        let wasContinuous = isContinuous
+        self.isPlaying = isPlaying
+        updateRenderingState()
         if artwork !== self.artwork {
             self.artwork = artwork
             loadArtwork(artwork)
+        } else if wasContinuous, !isContinuous {
+            snapToCurrentArtwork()
         }
-        self.isPlaying = isPlaying
-        updateRenderingState()
+    }
+
+    /// Whether the backdrop is animating: visible and playing. The animation clock (and so every
+    /// cross-fade) only runs then.
+    private var isContinuous: Bool {
+        (window?.occlusionState.contains(.visible) ?? false) && isPlaying
     }
 
     private func loadArtwork(_ image: NSImage?) {
         artworkGeneration &+= 1
         let generation = artworkGeneration
         guard let image, let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil), let textureLoader else {
-            metalView?.setFallbackArtwork(animated: true)
+            currentTexture = nil
+            metalView?.setFallbackArtwork(animated: isContinuous)
             return
         }
         let dimension = configuration.artworkDimension
@@ -86,12 +97,27 @@ final class ArtworkBackgroundHostView: NSView {
             let texture = prepared.flatMap { try? textureLoader.newTexture(cgImage: $0.image, options: options) }
             DispatchQueue.main.async {
                 guard let self, self.artworkGeneration == generation else { return }
+                self.updateRenderingState()
                 if let prepared, let texture {
-                    self.metalView?.setArtworkTexture(texture, averageLuminosity: prepared.averageLuminosity, animated: true)
+                    self.currentTexture = (texture, prepared.averageLuminosity)
+                    // A paused clock would hold a cross-fade at its first frame, so a paused view
+                    // cuts straight to the new cover (LyricsX does the same).
+                    self.metalView?.setArtworkTexture(texture, averageLuminosity: prepared.averageLuminosity,
+                                                      animated: self.isContinuous)
                 } else {
-                    self.metalView?.setFallbackArtwork(animated: true)
+                    self.currentTexture = nil
+                    self.metalView?.setFallbackArtwork(animated: self.isContinuous)
                 }
             }
+        }
+    }
+
+    /// Playback just paused: finish any cross-fade in flight at once, as the frozen clock never would.
+    private func snapToCurrentArtwork() {
+        if let currentTexture {
+            metalView?.setArtworkTexture(currentTexture.texture, averageLuminosity: currentTexture.luminosity, animated: false)
+        } else {
+            metalView?.setFallbackArtwork(animated: false)
         }
     }
 
