@@ -17,7 +17,13 @@ struct NarrowPlayerLayout<Header: View, Lyrics: View, Controls: View>: View {
     /// The edge of the header's cover.
     static var coverSide: CGFloat { 72 }
     /// The cover's corner radius as drawn, after it has been scaled down to `coverSide`.
-    static var coverCornerRadius: CGFloat { 12 }
+    static var coverCornerRadius: CGFloat { 6 }
+    /// How far the lyrics pane reaches up behind the header. The line that has just been sung slides up
+    /// and fades out when the next one becomes current; with the pane starting right under the header it
+    /// was cut off at the pane's edge. It leaves through this strip (which fades out towards the top).
+    static var lyricsExitRoom: CGFloat { 90 }
+    /// How far below the header the active line sits.
+    static var lyricsGap: CGFloat { 22 }
     /// The least gap above the header.
     static var minimumHeaderTopPadding: CGFloat { 10 }
     /// The side margin of the header and the controls.
@@ -41,8 +47,10 @@ struct NarrowPlayerLayout<Header: View, Lyrics: View, Controls: View>: View {
             header
                 .padding(.horizontal, Self.margin)
                 .padding(.top, headerTopPadding)
+                .zIndex(1)
             lyrics
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, -Self.lyricsExitRoom)
             controls
                 .padding(.horizontal, Self.margin)
                 .padding(.top, 6)

@@ -427,6 +427,9 @@ struct FullscreenView: View {
         .frame(width: side, height: side)
         .clipShape(shape)
         .shadow(radius: 3)
+        // The same pause/play bounce as the big art.
+        .scaleEffect(viewmodel.isPlaying ? 1 : 0.88)
+        .animation(.bouncy(duration: 0.45, extraBounce: 0.05), value: viewmodel.isPlaying)
     }
 
     /// The narrow layout's header: a small cover with the title and artist beside it.
@@ -541,7 +544,7 @@ struct FullscreenView: View {
                 // edge, so a fade proportional to the height would dim it in a tall window.
                 VStack(spacing: 0) {
                     LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: max(8, topAnchorOffset * 0.8))
+                        .frame(height: max(8, topAnchorOffset - 14))
                     Color.black
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: 44)
@@ -588,7 +591,7 @@ struct FullscreenView: View {
                 NarrowPlayerLayout(headerTopPadding: toolbarBottom + 8 - geo.safeAreaInsets.top) {
                     narrowHeader
                 } lyrics: {
-                    lyrics(padding: 0.5*(geo.size.height), scale: narrowLyricScale(in: geo.size), topAnchorOffset: 22)
+                    lyrics(padding: 0.5*(geo.size.height), scale: narrowLyricScale(in: geo.size), topAnchorOffset: NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.lyricsExitRoom + NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.lyricsGap)
                         .padding(.horizontal, 8)
                 } controls: {
                     narrowControls
