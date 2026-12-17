@@ -18,8 +18,9 @@ struct NarrowPlayerLayout<Header: View, Lyrics: View, Controls: View>: View {
     static var coverSide: CGFloat { 72 }
     /// The cover's corner radius as drawn, after it has been scaled down to `coverSide`.
     static var coverCornerRadius: CGFloat { 6 }
-    /// How far below the header the lyrics pane starts: the top of the previous lyric's last row.
-    static var lyricsGap: CGFloat { 20 }
+    /// How far below the header the lyrics pane starts: the top of the previous lyric's last row. None: that
+    /// row sits right against the header, fading out as it goes up under it.
+    static var lyricsGap: CGFloat { 0 }
     /// The least gap above the header.
     static var minimumHeaderTopPadding: CGFloat { 10 }
     /// The side margin of the header and the controls.
