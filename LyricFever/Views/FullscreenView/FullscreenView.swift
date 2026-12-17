@@ -198,14 +198,22 @@ struct FullscreenView: View {
                 .foregroundStyle(selected ? AnyShapeStyle(Color.black.opacity(0.78)) : AnyShapeStyle(.primary))
                 .background {
                     if selected {
-                        // Translucent, so the backdrop tints it, with a soft lit edge: closer to Apple Music's
-                        // glass than a flat white disc. A little larger than the icon's hover circle.
-                        Circle()
-                            .fill(LinearGradient(colors: [Color.white.opacity(0.92 + lift), Color.white.opacity(0.76 + lift)],
-                                                 startPoint: .top, endPoint: .bottom))
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.55), lineWidth: 1))
-                            .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
-                            .frame(width: 34, height: 34)
+                        if #available(macOS 26.0, iOS 26.0, *) {
+                            // Liquid Glass with a light fill over it (the glass's own tint is too faint to read as
+                            // selected): translucent, tinted by the backdrop, with the glass edge, like Apple Music's.
+                            Circle()
+                                .fill(Color.white.opacity(configuration.isPressed ? 0.6 : (hovering ? 0.78 : 0.7)))
+                                .frame(width: 34, height: 34)
+                                .glassEffect(.regular, in: .circle)
+                        } else {
+                            // Translucent, so the backdrop tints it, with a soft lit edge.
+                            Circle()
+                                .fill(LinearGradient(colors: [Color.white.opacity(0.92 + lift), Color.white.opacity(0.76 + lift)],
+                                                     startPoint: .top, endPoint: .bottom))
+                                .overlay(Circle().strokeBorder(Color.white.opacity(0.55), lineWidth: 1))
+                                .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+                                .frame(width: 34, height: 34)
+                        }
                     } else {
                         Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.22 : (hovering ? 0.12 : 0)))
                     }
