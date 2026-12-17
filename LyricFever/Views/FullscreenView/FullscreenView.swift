@@ -586,10 +586,11 @@ struct FullscreenView: View {
             .mask {
               if let topAnchorOffset {
                 // Fixed-size fades for a pane whose height varies: the active line sits just under the top
-                // edge, so a fade proportional to the height would dim it in a tall window.
+                // edge, so a fade proportional to the height would dim it in a tall window. The top one
+                // spans the single row of the previous lyric kept at the very top, fading it out upwards.
                 VStack(spacing: 0) {
                     LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 16)
+                        .frame(height: 30 * scale)
                     Color.black
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: 44)
@@ -647,8 +648,11 @@ struct FullscreenView: View {
                 NarrowPlayerLayout(headerTopPadding: toolbarBottom + 8 - geo.safeAreaInsets.top) {
                     narrowHeader
                 } lyrics: {
-                    lyrics(padding: 0.5*(geo.size.height), scale: narrowLyricScale(in: geo.size), topAnchorOffset: NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.lyricsGap)
+                    lyrics(padding: 0.5*(geo.size.height), scale: narrowLyricScale(in: geo.size), topAnchorOffset: 0)
                         .padding(.horizontal, 8)
+                        // The pane's top edge is the top of the previous lyric's last row, so the gap
+                        // under the header is the pane's own.
+                        .padding(.top, NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.lyricsGap)
                 } controls: {
                     narrowControls
                 }

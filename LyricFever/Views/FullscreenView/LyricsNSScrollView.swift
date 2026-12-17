@@ -407,6 +407,29 @@ class LyricCellView: NSView {
     /// a translation leaves the lyric where it is and only moves what is below it.
     var anchorMidY: CGFloat { (primaryLabel.frame.maxY + cellPad) / 2 }
 
+    /// The top of the cell's last row of text (its translation or trailing aside if it has one, else
+    /// the lyric), in the cell's own coordinates. The portrait layout keeps only this row of the
+    /// previous lyric on screen: the height of a lyric isn't known (it wraps, and may carry a
+    /// translation), so it shows one line of it, whatever the lyric's size.
+    var lastRowTop: CGFloat {
+        let showAnnotation = !annotationLabel.isHidden && !annotationLabel.stringValue.isEmpty
+        let label: NSTextField
+        let font: NSFont
+        if showAnnotation, annotationPosition == .below { label = annotationLabel; font = annotationFont }
+        else if !translationLabel.isHidden, !translationLabel.stringValue.isEmpty { label = translationLabel; font = translationFont }
+        else { label = primaryLabel; font = primaryFont }
+        // Rows are as tall as the label draws them; the last one starts after the rest.
+        let row = Self.rowHeight(of: font)
+        let rows = max(1, Int((labelHeight(label.stringValue, font: font, width: label.frame.width) / row).rounded()))
+        return label.frame.minY + CGFloat(rows - 1) * row
+    }
+
+    static func rowHeight(of font: NSFont) -> CGFloat { labelHeight("Ag", font: font, width: 10_000) }
+
+    /// How far the lyric's own cell top sits below the top of the previous lyric's last row: that row
+    /// and the cell padding under it.
+    static func portraitRowLead(lastRowFont font: NSFont) -> CGFloat { cellPad + 2 + rowHeight(of: font) }
+
     func configure(primaryText: String, translationText: String?,
                    isCurrentLine: Bool, isLastLine: Bool, isPastLine: Bool,
                    blurRadius: CGFloat, animationDelay: Double = 0,
@@ -999,7 +1022,8 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 let firstH   = rowHeight(primary: firstMain, translation: nil,
                                          annotation: firstAnnotationAbove ? firstAnnotation : nil, cellWidth: docW)
                 let visH     = sv.contentView.bounds.height
-                let cellAnchorY = topAnchorOffset == nil ? dv.topPadding + firstH / 2 : dv.topPadding
+                let cellAnchorY = topAnchorOffset == nil ? dv.topPadding + firstH / 2
+                                                         : dv.topPadding - LyricCellView.portraitRowLead(lastRowFont: primaryFont)
                 let anchor   = topAnchorOffset ?? (visH - 150) / 2
                 let targetY  = max(0, cellAnchorY - anchor)
                 sv.contentView.scroll(to: NSPoint(x: 0, y: targetY))
@@ -1152,14 +1176,19 @@ struct LyricsNSScrollView: NSViewRepresentable {
         dv.layoutSubtreeIfNeeded()
 
         let visH  = sv.contentView.bounds.height
-        var anchorIndex = index
-        if topAnchorOffset != nil, index >= 1 {
-            let both = dv.lyricViews[index - 1].frame.height + dv.lyricViews[index].frame.height
-            if visH >= 360, both <= visH * 0.7 { anchorIndex = index - 1 }
+        // Document-view coordinates (flipped, top-down): the line's middle, or in portrait the top of the
+        // previous lyric's last row, which is what sits at the very top of the pane.
+        let cellY: CGFloat
+        if topAnchorOffset == nil {
+            let cell = dv.lyricViews[index]
+            cellY = cell.frame.minY + cell.anchorMidY
+        } else if index >= 1 {
+            let previous = dv.lyricViews[index - 1]
+            cellY = previous.frame.minY + previous.lastRowTop
+        } else {
+            // Nothing before the first line: leave the room one row would take.
+            cellY = dv.lyricViews[index].frame.minY - LyricCellView.portraitRowLead(lastRowFont: primaryFont)
         }
-        let cell  = dv.lyricViews[anchorIndex]
-        // Document-view coordinates (flipped, top-down): the line's middle, or its top when anchored to the top.
-        let cellY = topAnchorOffset == nil ? cell.frame.minY + cell.anchorMidY : cell.frame.minY
         let docH  = dv.frame.height
 
         // Anchor the focused lyric at the vertical centre of the album art on the left panel.
