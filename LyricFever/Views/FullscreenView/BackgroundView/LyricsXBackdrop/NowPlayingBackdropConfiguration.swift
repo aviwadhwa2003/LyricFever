@@ -103,7 +103,10 @@ extension AppleMusicLyrics {
             warpTimingSpeed: Float = 3.5,
             pinchMix: Float = 1,
             whiteMix: Float = 0.1,
-            darkAppearanceDarken: Float = 0.5,
+            // Music uses 0.5 here; 0.35 (its light-appearance value) is used for both so the
+            // backdrop has the same airy look LyricsX shows, with the legibility cap below keeping
+            // white lyrics readable.
+            darkAppearanceDarken: Float = 0.35,
             lightAppearanceDarken: Float = 0.35,
             colorGrading: ColorGrading = ColorGrading(),
             rotationInstances: [RotationInstance] = NowPlayingBackdropConfiguration.musicRotationInstances,
