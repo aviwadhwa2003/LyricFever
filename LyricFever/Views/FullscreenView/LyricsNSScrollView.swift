@@ -661,10 +661,12 @@ struct LyricsNSScrollView: NSViewRepresentable {
     private static let nextLineLeadMS: TimeInterval = 1000
     /// Size of the lyrics relative to the size they were designed at (1 = 51pt lines).
     var scale:                   CGFloat = 1
-    /// When set, the focused line is anchored with its top this far (in points) below the top of the
-    /// pane, instead of its middle 38% of the pane's height down. A short, wide-open pane (the portrait
-    /// layout) wants a fixed gap under the header however tall the window gets, and a line taller than
-    /// the pane then still shows its start.
+    /// When set (the portrait layout), the pane is anchored from the top instead of the focused line's
+    /// middle sitting 38% down: the line before the focused one (dimmed and blurred like any other
+    /// line) is the first row, this many points below the pane's top, and the focused line follows it.
+    /// That keeps a fixed gap under the header however tall the window gets, and the outgoing line
+    /// stays in the pane instead of travelling out of it. With no room for both (a short window,
+    /// or a tall wrapped line) or no previous line, the focused line itself is anchored there.
     var topAnchorOffset:         CGFloat? = nil
 
     // MARK: Coordinator
@@ -1096,7 +1098,10 @@ struct LyricsNSScrollView: NSViewRepresentable {
             }
 
             let isCurrentLine = focused.contains(i)
-            let isPastLine = (focusIndex.map { i < $0 } ?? false) && !isCurrentLine
+            // The portrait layout keeps the line just before the focused one on screen as its first row,
+            // dimmed and blurred like any other unfocused line, instead of letting it vanish.
+            let isPreviousRow = topAnchorOffset != nil && focusIndex.map { i == $0 - 1 } == true
+            let isPastLine = (focusIndex.map { i < $0 } ?? false) && !isCurrentLine && !isPreviousRow
             // An extra focused (still-finishing) line reads as fully in-focus like the primary
             // one -- zero distance, same as the primary gets -- not partway dimmed/blurred.
             let distance   = isCurrentLine ? 0 : (focusIndex.map { abs(i - $0) } ?? 0)
@@ -1134,10 +1139,15 @@ struct LyricsNSScrollView: NSViewRepresentable {
 
         dv.layoutSubtreeIfNeeded()
 
-        let cell  = dv.lyricViews[index]
+        let visH  = sv.contentView.bounds.height
+        var anchorIndex = index
+        if topAnchorOffset != nil, index >= 1 {
+            let both = dv.lyricViews[index - 1].frame.height + dv.lyricViews[index].frame.height
+            if visH >= 360, both <= visH * 0.7 { anchorIndex = index - 1 }
+        }
+        let cell  = dv.lyricViews[anchorIndex]
         // Document-view coordinates (flipped, top-down): the line's middle, or its top when anchored to the top.
         let cellY = topAnchorOffset == nil ? cell.frame.minY + cell.anchorMidY : cell.frame.minY
-        let visH  = sv.contentView.bounds.height
         let docH  = dv.frame.height
 
         // Anchor the focused lyric at the vertical centre of the album art on the left panel.

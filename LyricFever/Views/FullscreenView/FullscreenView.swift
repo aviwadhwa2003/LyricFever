@@ -544,7 +544,7 @@ struct FullscreenView: View {
                 // edge, so a fade proportional to the height would dim it in a tall window.
                 VStack(spacing: 0) {
                     LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: max(8, topAnchorOffset - 14))
+                        .frame(height: 16)
                     Color.black
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: 44)
@@ -591,7 +591,7 @@ struct FullscreenView: View {
                 NarrowPlayerLayout(headerTopPadding: toolbarBottom + 8 - geo.safeAreaInsets.top) {
                     narrowHeader
                 } lyrics: {
-                    lyrics(padding: 0.5*(geo.size.height), scale: narrowLyricScale(in: geo.size), topAnchorOffset: NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.lyricsExitRoom + NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.lyricsGap)
+                    lyrics(padding: 0.5*(geo.size.height), scale: narrowLyricScale(in: geo.size), topAnchorOffset: NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.lyricsGap)
                         .padding(.horizontal, 8)
                 } controls: {
                     narrowControls
