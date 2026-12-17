@@ -770,6 +770,12 @@ struct LyricsNSScrollView: NSViewRepresentable {
         let c = context.coordinator
         c.scrollView   = scrollView
         c.documentView = documentView
+        // The font sizes are file-level state shared by every lyrics view, and updateNSView only applies a
+        // scale that differs from the coordinator's last one. A new view starting at the default of 1 would
+        // therefore never apply a scale of exactly 1 and keep the previous view's size (portrait layout ->
+        // full screen on a 1512pt-wide display), so apply this view's scale as it is created.
+        c.prevScale = scale
+        setLyricScale(scale)
 
         // [word-sync]
         c.wordDriver = LyricWordHighlightDriver(view: scrollView) { [weak c] in
