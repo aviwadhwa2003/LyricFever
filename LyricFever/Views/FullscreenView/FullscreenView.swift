@@ -122,6 +122,11 @@ struct FullscreenView: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// Whether the current lyrics carry per-word timings (shown as the badge under the progress bar).
+    var isWordSynced: Bool {
+        viewmodel.currentlyPlayingLyrics.contains { $0.wordTimings?.isEmpty == false }
+    }
+
     @ViewBuilder var progressBar: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let liveTime = viewmodel.currentTimeValue(for: context.date)
@@ -136,6 +141,14 @@ struct FullscreenView: View {
                 }
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+                .overlay {
+                    // Where Apple Music shows its "Dolby" badge: centred under the progress bar, in grey.
+                    if isWordSynced {
+                        Text("Word synced ✨")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
         }
     }
