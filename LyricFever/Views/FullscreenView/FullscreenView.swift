@@ -19,6 +19,8 @@ struct FullscreenView: View {
     @State var currentHover = HoverOptions.none
     @State var showSettingsPopover = false
     @State var showSearchPopover = false
+    /// The Search popover's fields and results, kept here so they survive the popover closing.
+    @State var searchSession = SearchSession()
     @State var volumeBeforeMute = 50
     @State var supportedLanguages: [Locale.Language] = []
 
@@ -252,7 +254,7 @@ struct FullscreenView: View {
             .onHover { currentHover = $0 ? .search : .none }
             .overlay(alignment: .bottom) { toolbarTip(.search) }
             .popover(isPresented: $showSearchPopover, arrowEdge: .bottom) {
-                SearchWindow(isPopover: true)
+                SearchWindow(isPopover: true, sharedSession: searchSession)
                     .frame(width: 700, height: 500)
                     .environment(viewmodel)
             }
