@@ -159,7 +159,7 @@ import MediaRemoteAdapter
     }
     
     var canDisplayLyrics: Bool {
-        showLyrics && !lyricsIsEmptyPostLoad
+        showLyrics
     }
 
     var displayKaraoke: Bool {
