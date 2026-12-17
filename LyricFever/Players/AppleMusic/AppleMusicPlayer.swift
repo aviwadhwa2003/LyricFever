@@ -69,18 +69,6 @@ class AppleMusicPlayer: Player {
         appleMusicScript?.soundVolume ?? 0
     }
     
-    func decreaseVolume() {
-        guard let soundVolume = appleMusicScript?.soundVolume else {
-            return
-        }
-        appleMusicScript?.setSoundVolume?(soundVolume-5)
-    }
-    func increaseVolume() {
-        guard let soundVolume = appleMusicScript?.soundVolume else {
-            return
-        }
-        appleMusicScript?.setSoundVolume?(soundVolume+5)
-    }
     func setVolume(to newVolume: Double) {
         appleMusicScript?.setSoundVolume?(Int(newVolume))
     }

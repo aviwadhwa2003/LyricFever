@@ -497,7 +497,7 @@ class LyricCellView: NSView {
                     ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                     self.animator().alphaValue = targetAlpha
                 }
-                // Only animate blur if there's an actual blur change (respects blurFullscreen pref).
+                // Only animate blur if there's an actual blur change.
                 if fromRadius != blurRadius {
                     self.animateBlur(from: fromRadius, to: blurRadius)
                 } else {
@@ -660,7 +660,6 @@ struct LyricsNSScrollView: NSViewRepresentable {
     let romanizedLyrics:         [String]
     let chineseConversionLyrics: [String]
     let translatedLyric:         [String]
-    let blurFullscreen:          Bool
     let padding:                 CGFloat
     /// [word-sync] Whether playback is running (pauses the word-highlight display link when not).
     let isPlaying:               Bool
@@ -687,7 +686,6 @@ struct LyricsNSScrollView: NSViewRepresentable {
         var prevRomanized:         [String]     = []
         var prevChinese:           [String]     = []
         var prevTranslated:        [String]     = []
-        var prevBlur:              Bool         = false
         var prevPadding:           CGFloat      = 0
         var prevScale:             CGFloat      = 1
         /// Set when lyrics change so only the first async fires the pre-position logic.
@@ -866,7 +864,6 @@ struct LyricsNSScrollView: NSViewRepresentable {
             || romanizedLyrics      != c.prevRomanized
             || chineseConversionLyrics != c.prevChinese
             || translatedLyric      != c.prevTranslated
-            || blurFullscreen       != c.prevBlur
             || scaleChanged
         
         // Capture before prevIndex is updated so we know if the index itself moved.
@@ -893,7 +890,6 @@ struct LyricsNSScrollView: NSViewRepresentable {
             c.prevRomanized         = romanizedLyrics
             c.prevChinese           = chineseConversionLyrics
             c.prevTranslated        = translatedLyric
-            c.prevBlur              = blurFullscreen
             refreshCells(coordinator: c, focusIndex: primary, animated: !suppressAnimations && !scaleChanged)
         }
 
@@ -1113,8 +1109,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 isCurrentLine:   isCurrentLine,
                 isLastLine:      (i == count - 1),
                 isPastLine:      isPastLine,
-                blurRadius:      !blurFullscreen ? 0.0
-                                 : min(CGFloat(blurDistance) * 2.25, 9.0) * scale,
+                blurRadius:      min(CGFloat(blurDistance) * 2.25, 9.0) * scale,
                 animationDelay:  animDelay,
                 skipAnimations:  !animated,
                 wordTimings:     element.wordTimings,                  // [word-sync]
