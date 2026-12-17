@@ -913,11 +913,6 @@ struct LyricsNSScrollView: NSViewRepresentable {
     /// Size of the lyrics relative to the size they were designed at (1 = 51pt lines).
     var scale:                   CGFloat = 1
 
-    /// Before the first lyric line (the song has only just started) every line is blurred the
-    /// full 9pt, except the first, which is about to be sung and so is only as blurred as the
-    /// line after the current one normally is (one step, 2.25pt).
-    private static let firstLineBlurBeforeStart: CGFloat = 2.25
-
     // MARK: Coordinator
 
     class Coordinator: NSObject {
@@ -1309,6 +1304,10 @@ struct LyricsNSScrollView: NSViewRepresentable {
             // An extra focused (still-finishing) line reads as fully in-focus like the primary
             // one -- zero distance, same as the primary gets -- not partway dimmed/blurred.
             let distance   = isCurrentLine ? 0 : (focusIndex.map { abs(i - $0) } ?? 0)
+            // Before the first line (the song has only just started) the blur ramp starts from just
+            // above line 0, as if a line before it were current, so line 0 is one step away. That
+            // way nothing jumps when line 0 becomes current.
+            let blurDistance = isCurrentLine ? 0 : abs(i - (focusIndex ?? -1))
             let animDelay  = isPastLine ? 0 : min(Double(distance) * 0.05, 0.3)
 
             view.configure(
@@ -1318,8 +1317,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 isLastLine:      (i == count - 1),
                 isPastLine:      isPastLine,
                 blurRadius:      !blurFullscreen ? 0.0
-                                 : focusIndex == nil ? (i == 0 ? Self.firstLineBlurBeforeStart : 9.0) * scale
-                                 : min(CGFloat(distance) * 2.25, 9.0) * scale,
+                                 : min(CGFloat(blurDistance) * 2.25, 9.0) * scale,
                 animationDelay:  animDelay,
                 skipAnimations:  !animated,
                 wordTimings:     element.wordTimings,                  // [word-sync]
