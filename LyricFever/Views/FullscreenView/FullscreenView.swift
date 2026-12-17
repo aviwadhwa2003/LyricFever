@@ -192,12 +192,24 @@ struct FullscreenView: View {
         var selected = false
         @State private var hovering = false
         func makeBody(configuration: Configuration) -> some View {
+            let lift = configuration.isPressed ? -0.1 : (hovering ? 0.05 : 0)
             configuration.label
                 .frame(width: 30, height: 30)
-                .foregroundStyle(selected ? AnyShapeStyle(Color.black.opacity(0.85)) : AnyShapeStyle(.primary))
-                .background(Circle().fill(selected
-                    ? Color.white.opacity(configuration.isPressed ? 0.7 : (hovering ? 0.95 : 0.88))
-                    : Color.primary.opacity(configuration.isPressed ? 0.22 : (hovering ? 0.12 : 0))))
+                .foregroundStyle(selected ? AnyShapeStyle(Color.black.opacity(0.78)) : AnyShapeStyle(.primary))
+                .background {
+                    if selected {
+                        // Translucent, so the backdrop tints it, with a soft lit edge: closer to Apple Music's
+                        // glass than a flat white disc. A little larger than the icon's hover circle.
+                        Circle()
+                            .fill(LinearGradient(colors: [Color.white.opacity(0.92 + lift), Color.white.opacity(0.76 + lift)],
+                                                 startPoint: .top, endPoint: .bottom))
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.55), lineWidth: 1))
+                            .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+                            .frame(width: 34, height: 34)
+                    } else {
+                        Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.22 : (hovering ? 0.12 : 0)))
+                    }
+                }
                 .contentShape(Circle())
                 .onHover { hovering = $0 }
         }
