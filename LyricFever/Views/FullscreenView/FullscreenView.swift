@@ -54,10 +54,10 @@ struct FullscreenView: View {
         #endif
     }
 
-    /// Album art edge at scale 1 (the layout was designed at this size).
-    var artworkSide: CGFloat {
-        viewmodel.canDisplayLyrics ? 550 : 700
-    }
+    /// Album art edge at scale 1 (the layout was designed at this size). The same with or without
+    /// lyrics: hiding them only glides the art and controls to the middle, as Apple Music does,
+    /// instead of also growing them.
+    var artworkSide: CGFloat { 550 }
 
     /// Height of the title, progress bar, controls and hint under the art, at scale 1.
     static let belowArtHeight: CGFloat = 215
@@ -74,8 +74,7 @@ struct FullscreenView: View {
 
     /// The most the layout scale can be from the window's width alone.
     private func widthScale(in size: CGSize) -> CGFloat {
-        let columnWidth = viewmodel.canDisplayLyrics ? size.width / 2 : size.width
-        return columnWidth / (artworkSide + 206)
+        return size.width / 2 / (artworkSide + 206)
     }
 
     /// Rounded to steps so a live resize doesn't re-lay-out the lyrics every pixel.
@@ -181,7 +180,7 @@ struct FullscreenView: View {
     /// Whether translation, romanization or Chinese conversion is on, for the translation button's selected look.
     var translationOptionActive: Bool {
         let settings = viewmodel.userDefaultStorage
-        return !viewmodel.currentlyPlayingLyrics.isEmpty && (settings.translate || settings.romanize || settings.chinesePreference != 0)
+        return settings.translate || settings.romanize || settings.chinesePreference != 0
     }
 
     @ViewBuilder var translationMenu: some View {
@@ -196,7 +195,6 @@ struct FullscreenView: View {
         .fixedSize()
         .onHover { currentHover = $0 ? .translate : .none }
         .overlay(alignment: .bottom) { toolbarTip(.translate) }
-        .disabled(viewmodel.currentlyPlayingLyrics.isEmpty)
     }
 
     @ViewBuilder func toolbarTip(_ type: HoverOptions, trailing: Bool = false) -> some View {
@@ -313,11 +311,10 @@ struct FullscreenView: View {
             } label: {
                 toolbarIcon("music.note.list")
             }
-            .buttonStyle(ToolbarButtonStyle(selected: viewmodel.showLyrics && !viewmodel.currentlyPlayingLyrics.isEmpty))
+            .buttonStyle(ToolbarButtonStyle(selected: viewmodel.showLyrics))
             .onHover { currentHover = $0 ? .showlyrics : .none }
             .overlay(alignment: .bottom) { toolbarTip(.showlyrics) }
             .keyboardShortcut("h")
-            .disabled(viewmodel.currentlyPlayingLyrics.isEmpty)
             translationMenu
             #if os(macOS)
             Button {
@@ -561,6 +558,10 @@ struct FullscreenView: View {
         }
     }
 
+    /// The art and controls gliding to or from the middle: Apple Music's motion, measured from a recording,
+    /// is a strong ease-out (full speed at once, a long soft landing) over about a third of a second.
+    static let lyricsToggleAnimation = Animation.timingCurve(0.25, 0.6, 0.3, 1, duration: 0.34)
+
     @ViewBuilder func lyrics(padding: CGFloat, scale: CGFloat, topAnchorOffset: CGFloat? = nil) -> some View {
         let lyricsEmpty = viewmodel.currentlyPlayingLyrics.isEmpty
         ZStack {
@@ -619,8 +620,19 @@ struct FullscreenView: View {
             // ProgressView sits on top and fades out once lyrics are ready,
             // revealing the already-positioned scroll view underneath.
             if lyricsEmpty {
-                ProgressView()
-                    .transition(.opacity)
+                if viewmodel.lyricsIsEmptyPostLoad && !viewmodel.isFetching {
+                    // Like Apple Music: a plain line, not a disabled button. It waits a moment before showing, so
+                    // the instant between one song and the next (when the old song's "no lyrics" is still set
+                    // while the saved lyrics load) never flashes it.
+                    Text("No lyrics available")
+                        .font(.system(size: max(15, 26 * scale), weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .multilineTextAlignment(.center)
+                        .transition(.opacity.animation(.easeIn(duration: 0.3).delay(0.6)))
+                } else {
+                    ProgressView()
+                        .transition(.opacity)
+                }
             }
         }
         .animation(.easeOut(duration: 0.6), value: lyricsEmpty)
@@ -648,10 +660,16 @@ struct FullscreenView: View {
                     if viewmodel.canDisplayLyrics {
                         lyrics(padding: 0.5*(geo.size.height), scale: lyricScale(in: geo.size))
                             .frame(minWidth: 0.50*(geo.size.width), maxWidth: 0.50*(geo.size.width))
-                            .transition(.opacity)
+                            // The lyrics recede as they hide (Apple Music blurs, dims and shrinks them) and come
+                            // back once the art has mostly arrived.
+                            .transition(.asymmetric(
+                                insertion: .modifier(active: LyricsRecede(receded: true), identity: LyricsRecede(receded: false))
+                                    .animation(.timingCurve(0.25, 0.6, 0.3, 1, duration: 0.35).delay(0.1)),
+                                removal: .modifier(active: LyricsRecede(receded: true), identity: LyricsRecede(receded: false))
+                                    .animation(.easeInOut(duration: 0.2).delay(0.02))))
                     }
                 }
-                .animation(.easeInOut(duration: 0.25), value: viewmodel.canDisplayLyrics)
+                .animation(Self.lyricsToggleAnimation, value: viewmodel.canDisplayLyrics)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
@@ -691,5 +709,17 @@ struct FullscreenView: View {
                 print("Error configuring tips: \(error)")
             }
         }
+    }
+}
+
+/// How the lyrics look while they are on their way out or in: soft, dim and a little smaller, as if
+/// receding into the screen.
+struct LyricsRecede: ViewModifier {
+    let receded: Bool
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: receded ? 14 : 0)
+            .scaleEffect(receded ? 0.94 : 1)
+            .opacity(receded ? 0 : 1)
     }
 }
