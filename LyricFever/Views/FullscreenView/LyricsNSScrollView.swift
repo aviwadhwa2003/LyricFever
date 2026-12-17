@@ -661,6 +661,11 @@ struct LyricsNSScrollView: NSViewRepresentable {
     private static let nextLineLeadMS: TimeInterval = 1000
     /// Size of the lyrics relative to the size they were designed at (1 = 51pt lines).
     var scale:                   CGFloat = 1
+    /// When set, the focused line is anchored with its top this far (in points) below the top of the
+    /// pane, instead of its middle 38% of the pane's height down. A short, wide-open pane (the portrait
+    /// layout) wants a fixed gap under the header however tall the window gets, and a line taller than
+    /// the pane then still shows its start.
+    var topAnchorOffset:         CGFloat? = nil
 
     // MARK: Coordinator
 
@@ -973,10 +978,10 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 // Anchored by the lyric itself, so the translation under it doesn't count.
                 let firstH   = rowHeight(primary: firstMain, translation: nil,
                                          annotation: firstAnnotationAbove ? firstAnnotation : nil, cellWidth: docW)
-                let cellMidY = dv.topPadding + firstH / 2
                 let visH     = sv.contentView.bounds.height
-                let anchor   = (visH - 150) / 2
-                let targetY  = max(0, cellMidY - anchor)
+                let cellAnchorY = topAnchorOffset == nil ? dv.topPadding + firstH / 2 : dv.topPadding
+                let anchor   = topAnchorOffset ?? (visH - 150) / 2
+                let targetY  = max(0, cellAnchorY - anchor)
                 sv.contentView.scroll(to: NSPoint(x: 0, y: targetY))
                 sv.reflectScrolledClipView(sv.contentView)
             }
@@ -1124,7 +1129,8 @@ struct LyricsNSScrollView: NSViewRepresentable {
         dv.layoutSubtreeIfNeeded()
 
         let cell  = dv.lyricViews[index]
-        let cellY = cell.frame.minY + cell.anchorMidY   // document-view coordinates (flipped, top-down)
+        // Document-view coordinates (flipped, top-down): the line's middle, or its top when anchored to the top.
+        let cellY = topAnchorOffset == nil ? cell.frame.minY + cell.anchorMidY : cell.frame.minY
         let visH  = sv.contentView.bounds.height
         let docH  = dv.frame.height
 
@@ -1135,7 +1141,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
         // albumArtCentreY = (screenH − 654) / 2 + 275 = (screenH − 104) / 2
         // Since the lyrics scroll view now fills the full panel, visH ≈ screenH, so:
         // Apple Music fullscreen keeps the active line ~38% down from the top of the pane (measured).
-        let anchor = visH * 0.38
+        let anchor = topAnchorOffset ?? visH * 0.38
 
         let rawY  = cellY - anchor
         let targetY = max(0, min(rawY, max(0, docH - visH)))
@@ -1149,8 +1155,10 @@ struct LyricsNSScrollView: NSViewRepresentable {
             sv.reflectScrolledClipView(sv.contentView)
 
             // Only stagger if there's meaningful movement, and not for a jump of more than a screen
-            // (scrubbing, skipping far, opening mid-song): the lines would fly across the pane.
-            guard abs(scrollDelta) > 1, abs(scrollDelta) <= visH else { return }
+            // (scrubbing, skipping far, opening mid-song): the lines would fly across the pane. A "screen"
+            // is at least 700pt: in a short pane a single wrapped line can be taller than the pane, and
+            // stepping to the next line is then a normal move, not a jump.
+            guard abs(scrollDelta) > 1, abs(scrollDelta) <= max(visH, 700) else { return }
 
             let staggerDelay = 0.04                    // measured ~0.04s per line, lines below start later
 

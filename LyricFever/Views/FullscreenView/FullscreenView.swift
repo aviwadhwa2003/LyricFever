@@ -341,15 +341,13 @@ struct FullscreenView: View {
         }
     }
 
-    /// The album art at its design size; the caller scales it. `cornerRadius` is in that design space, so a
-    /// caller that scales the art down far (the narrow header's cover) passes a larger one to keep the
-    /// corners visibly round.
-    @ViewBuilder func artworkView(cornerRadius: CGFloat = 10) -> some View {
+    /// The album art at its design size; the caller scales it.
+    @ViewBuilder var artworkView: some View {
             if let artworkImage = viewmodel.artworkImage {
                 #if os(macOS)
                 Image(nsImage: artworkImage)
                     .resizable()
-                    .clipShape(.rect(cornerRadius: cornerRadius))
+                    .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
                     .frame(width: artworkSide, height: artworkSide)
                     .scaleEffect(viewmodel.isPlaying ? 1 : 0.88)
@@ -357,7 +355,7 @@ struct FullscreenView: View {
                 #else
                 Image(uiImage: artworkImage)
                     .resizable()
-                    .clipShape(.rect(cornerRadius: cornerRadius))
+                    .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
                     .frame(width: artworkSide, height: artworkSide)
                     .scaleEffect(viewmodel.isPlaying ? 1 : 0.88)
@@ -370,7 +368,7 @@ struct FullscreenView: View {
                     .shadow(radius: 3)
                     .scaleEffect(0.5)
                     .background(.gray)
-                    .clipShape(.rect(cornerRadius: cornerRadius))
+                    .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
                     .frame(width: artworkSide, height: artworkSide)
                     .scaleEffect(viewmodel.isPlaying ? 1 : 0.88)
@@ -409,14 +407,32 @@ struct FullscreenView: View {
         }
     }
 
+    /// The header's cover, drawn at its real size (not the big art scaled down), so its corners stay
+    /// exactly `coverCornerRadius` and it doesn't take on the big art's pause bounce.
+    @ViewBuilder var narrowCover: some View {
+        let side = NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverSide
+        let shape = RoundedRectangle(cornerRadius: NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverCornerRadius, style: .continuous)
+        Group {
+            if let artworkImage = viewmodel.artworkImage {
+                #if os(macOS)
+                Image(nsImage: artworkImage).resizable()
+                #else
+                Image(uiImage: artworkImage).resizable()
+                #endif
+            } else {
+                Image(systemName: "music.note.list").resizable().scaledToFit().padding(side * 0.25)
+                    .background(.gray)
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(shape)
+        .shadow(radius: 3)
+    }
+
     /// The narrow layout's header: a small cover with the title and artist beside it.
     @ViewBuilder var narrowHeader: some View {
         HStack(spacing: 14) {
-            artworkView(cornerRadius: NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverCornerRadius
-                        * artworkSide / NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverSide)
-                .scaleEffect(NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverSide / artworkSide)
-                .frame(width: NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverSide,
-                       height: NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverSide)
+            narrowCover
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: viewmodel.currentlyPlayingName ?? "")
                     .font(.title2)
@@ -447,7 +463,7 @@ struct FullscreenView: View {
         let side = artworkSide * scale
         let cs = controlScale(for: scale)
         VStack(alignment: .leading, spacing: 0) {
-            artworkView()
+            artworkView
                 .scaleEffect(scale)
                 .frame(width: side, height: side)
             belowArt
@@ -498,7 +514,7 @@ struct FullscreenView: View {
         }
     }
 
-    @ViewBuilder func lyrics(padding: CGFloat, scale: CGFloat) -> some View {
+    @ViewBuilder func lyrics(padding: CGFloat, scale: CGFloat, topAnchorOffset: CGFloat? = nil) -> some View {
         let lyricsEmpty = viewmodel.currentlyPlayingLyrics.isEmpty
         ZStack {
             // Scroll view is always fully opaque so it can pre-position silently
@@ -516,9 +532,21 @@ struct FullscreenView: View {
                 // line-change animations land on time; word highlighting should follow the actual audio.
                 isPlaying:               viewmodel.isPlaying,
                 currentTimeMS:           { viewmodel.currentTimeValue(for: Date()) - (viewmodel.animatedDisplay ? 400 : 0) },
-                scale:                   scale
+                scale:                   scale,
+                topAnchorOffset:         topAnchorOffset
             )
-            .mask(
+            .mask {
+              if let topAnchorOffset {
+                // Fixed-size fades for a pane whose height varies: the active line sits just under the top
+                // edge, so a fade proportional to the height would dim it in a tall window.
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: max(8, topAnchorOffset * 0.8))
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 44)
+                }
+              } else {
                 // Plain [.clear, .black, .clear] only hits full opacity at the exact
                 // vertical midpoint -- everywhere else, including the active lyric's own
                 // anchor point (38% down, see scrollToCenter), is already partway faded.
@@ -538,7 +566,8 @@ struct FullscreenView: View {
                     startPoint: .top,
                     endPoint: .bottom
                 )
-            )
+              }
+            }
             #endif
             // ProgressView sits on top and fades out once lyrics are ready,
             // revealing the already-positioned scroll view underneath.
@@ -559,7 +588,7 @@ struct FullscreenView: View {
                 NarrowPlayerLayout(headerTopPadding: toolbarBottom + 8 - geo.safeAreaInsets.top) {
                     narrowHeader
                 } lyrics: {
-                    lyrics(padding: 0.5*(geo.size.height), scale: narrowLyricScale(in: geo.size))
+                    lyrics(padding: 0.5*(geo.size.height), scale: narrowLyricScale(in: geo.size), topAnchorOffset: 22)
                         .padding(.horizontal, 8)
                 } controls: {
                     narrowControls
