@@ -18,6 +18,7 @@ struct FullscreenView: View {
     // Button State
     @State var currentHover = HoverOptions.none
     @State var showSettingsPopover = false
+    @State var showSearchPopover = false
     @State var volumeBeforeMute = 50
     @State var supportedLanguages: [Locale.Language] = []
 
@@ -32,6 +33,7 @@ struct FullscreenView: View {
         case none
         case settings
         case sharing
+        case search
     }
 
     @ViewBuilder
@@ -241,6 +243,20 @@ struct FullscreenView: View {
             translationMenu
             #if os(macOS)
             Button {
+                showSearchPopover = true
+            } label: {
+                toolbarIcon("magnifyingglass")
+            }
+            .buttonStyle(ToolbarButtonStyle())
+            .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
+            .onHover { currentHover = $0 ? .search : .none }
+            .overlay(alignment: .bottom) { toolbarTip(.search) }
+            .popover(isPresented: $showSearchPopover, arrowEdge: .bottom) {
+                SearchWindow()
+                    .frame(width: 700, height: 500)
+                    .environment(viewmodel)
+            }
+            Button {
                 highlightTip.invalidate(reason: .actionPerformed)
                 showSettingsPopover = true
             } label: {
@@ -409,6 +425,8 @@ struct FullscreenView: View {
                 "Display fullscreen options"
             case .sharing:
                 "Share Spotify link"
+            case .search:
+                "Search for lyrics"
         }
     }
 
