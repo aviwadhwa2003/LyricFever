@@ -226,7 +226,7 @@ class LyricCellView: NSView {
     /// bracketed aside when that is split out). The label's own text is drawn transparent (see
     /// `updateWordHighlight`) and keeps sizing the row; the layer draws the words, the sung sweep
     /// and the syllable lift, and is advanced from the song position every frame.
-    private func buildWordOverlays(nowSongMS: TimeInterval) {
+    private func buildWordOverlays(nowSongMS: TimeInterval, animateSelection: Bool = false) {
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let pieces: [(LyricWordHighlight?, NSTextField, NSFont, Bool)] = [
             (wordHighlight, primaryLabel, primaryFont, false),
@@ -241,7 +241,10 @@ class LyricCellView: NSView {
             host.frame = label.frame
             // Above the label (which is transparent while a layer draws the line).
             addSubview(host, positioned: .above, relativeTo: label)
-            host.setHighlighted(lastIsCurrentLine, animated: false)
+            host.useCellDimmingForDeselectedLine()
+            // A line that has just become current starts looking like the plain, dimmed label it
+            // replaces and eases into its selected colours as the cell brightens.
+            host.setHighlighted(lastIsCurrentLine, animated: animateSelection && lastIsCurrentLine)
             host.update(songTimeMS: nowSongMS, isPlaying: isPlaying)
             wordOverlays.append(host)
         }
@@ -260,11 +263,11 @@ class LyricCellView: NSView {
         }
     }
 
-    private func rebuildWordOverlays(nowSongMS: TimeInterval) {
+    private func rebuildWordOverlays(nowSongMS: TimeInterval, animateSelection: Bool = false) {
         let texts = wordOverlaysBuiltForText
         clearWordOverlays()
         wordOverlaysBuiltForText = texts
-        buildWordOverlays(nowSongMS: nowSongMS)
+        buildWordOverlays(nowSongMS: nowSongMS, animateSelection: animateSelection)
     }
 
     /// Drops the word overlays so the next `configure` builds them again from the new timings.
@@ -515,7 +518,7 @@ class LyricCellView: NSView {
             // them built would stop a later refresh from trying again.
             if wordOverlaysBuiltForText != texts, bounds.width > 0 {
                 wordOverlaysBuiltForText = texts
-                rebuildWordOverlays(nowSongMS: currentTimeMS)
+                rebuildWordOverlays(nowSongMS: currentTimeMS, animateSelection: focusChanged && isCurrentLine && !skipAnimations)
             }
         }
     }

@@ -75,6 +75,14 @@ final class LyricWordSyncHost: NSView {
 
     var isHighlighted: Bool { contentLayer.isHighlighted }
 
+    /// The colour of the line while it isn't the selected one. The cell already dims every
+    /// non-current line itself, so this is plain white: the layer then looks exactly like the
+    /// label it replaces, and selecting the line eases from there into the dimmer unsung colour
+    /// while the cell brightens, instead of dropping to unsung-colour-times-cell-dimming first.
+    func useCellDimmingForDeselectedLine() {
+        contentLayer.deselectedColor = CGColor(gray: 1, alpha: 1)
+    }
+
     func setHighlighted(_ highlighted: Bool, animated: Bool) {
         contentLayer.setHighlighted(
             highlighted,
