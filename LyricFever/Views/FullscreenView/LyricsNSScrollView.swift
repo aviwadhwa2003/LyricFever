@@ -66,9 +66,20 @@ private func textHeight(_ text: String, font: NSFont, width: CGFloat) -> CGFloat
     guard width > 0 else { return ceil(font.pointSize * 1.4) }
     let (_storage, layoutManager, container) = makeTextLayout(text, font: font, width: width)
     _ = _storage   // see makeTextLayout: keeps the layout stack alive for this call
-    _ = layoutManager.glyphRange(for: container)   // force layout
+    let glyphRange = layoutManager.glyphRange(for: container)   // force layout
     let usedRect = layoutManager.usedRect(for: container)
-    return max(ceil(usedRect.height), ceil(font.pointSize * 1.2))
+    // The label draws only the rows that fit fully in its frame, and gives every row the font's
+    // full line height. TextKit's rect for the last row can be a few points shorter than that
+    // (a final row like "문에" measured 52.5 against 60), so a wrapped line measured from usedRect
+    // alone came out too short for its label, which then left the last row out entirely.
+    var lastRowTop: CGFloat = 0
+    if glyphRange.length > 0 {
+        let lastGlyph = glyphRange.location + glyphRange.length - 1
+        lastRowTop = layoutManager.lineFragmentRect(forGlyphAt: lastGlyph, effectiveRange: nil).minY
+    }
+    let fullRowHeight = ceil(layoutManager.defaultLineHeight(for: font))
+    // 2pt of slack: the label's own rounding can come out a point or two taller still.
+    return max(ceil(usedRect.height), ceil(lastRowTop + fullRowHeight), ceil(font.pointSize * 1.2)) + 2
 }
 
 /// [word-sync] Locates `range` (character offsets into `text`) as a rect within `text` as it
