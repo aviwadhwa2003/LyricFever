@@ -16,14 +16,21 @@ struct NarrowPlayerLayout<Header: View, Lyrics: View, Controls: View>: View {
     static var switchWidth: CGFloat { 800 }
     /// The edge of the header's cover.
     static var coverSide: CGFloat { 72 }
+    /// The cover's corner radius as drawn, after it has been scaled down to `coverSide`.
+    static var coverCornerRadius: CGFloat { 12 }
+    /// The least gap above the header.
+    static var minimumHeaderTopPadding: CGFloat { 10 }
     /// The side margin of the header and the controls.
     static var margin: CGFloat { 26 }
 
+    let headerTopPadding: CGFloat
     let header: Header
     let lyrics: Lyrics
     let controls: Controls
 
-    init(@ViewBuilder header: () -> Header, @ViewBuilder lyrics: () -> Lyrics, @ViewBuilder controls: () -> Controls) {
+    /// `headerTopPadding` is the gap above the header; it is never below the layout's own minimum.
+    init(headerTopPadding: CGFloat = 0, @ViewBuilder header: () -> Header, @ViewBuilder lyrics: () -> Lyrics, @ViewBuilder controls: () -> Controls) {
+        self.headerTopPadding = max(Self.minimumHeaderTopPadding, headerTopPadding)
         self.header = header()
         self.lyrics = lyrics()
         self.controls = controls()
@@ -33,7 +40,7 @@ struct NarrowPlayerLayout<Header: View, Lyrics: View, Controls: View>: View {
         VStack(spacing: 0) {
             header
                 .padding(.horizontal, Self.margin)
-                .padding(.top, 26)
+                .padding(.top, headerTopPadding)
             lyrics
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             controls

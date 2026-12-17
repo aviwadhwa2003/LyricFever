@@ -341,13 +341,15 @@ struct FullscreenView: View {
         }
     }
 
-    /// The album art at its design size; the caller scales it.
-    @ViewBuilder var artworkView: some View {
+    /// The album art at its design size; the caller scales it. `cornerRadius` is in that design space, so a
+    /// caller that scales the art down far (the narrow header's cover) passes a larger one to keep the
+    /// corners visibly round.
+    @ViewBuilder func artworkView(cornerRadius: CGFloat = 10) -> some View {
             if let artworkImage = viewmodel.artworkImage {
                 #if os(macOS)
                 Image(nsImage: artworkImage)
                     .resizable()
-                    .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
+                    .clipShape(.rect(cornerRadius: cornerRadius))
                     .shadow(radius: 5)
                     .frame(width: artworkSide, height: artworkSide)
                     .scaleEffect(viewmodel.isPlaying ? 1 : 0.88)
@@ -355,7 +357,7 @@ struct FullscreenView: View {
                 #else
                 Image(uiImage: artworkImage)
                     .resizable()
-                    .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
+                    .clipShape(.rect(cornerRadius: cornerRadius))
                     .shadow(radius: 5)
                     .frame(width: artworkSide, height: artworkSide)
                     .scaleEffect(viewmodel.isPlaying ? 1 : 0.88)
@@ -368,7 +370,7 @@ struct FullscreenView: View {
                     .shadow(radius: 3)
                     .scaleEffect(0.5)
                     .background(.gray)
-                    .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
+                    .clipShape(.rect(cornerRadius: cornerRadius))
                     .shadow(radius: 5)
                     .frame(width: artworkSide, height: artworkSide)
                     .scaleEffect(viewmodel.isPlaying ? 1 : 0.88)
@@ -410,7 +412,8 @@ struct FullscreenView: View {
     /// The narrow layout's header: a small cover with the title and artist beside it.
     @ViewBuilder var narrowHeader: some View {
         HStack(spacing: 14) {
-            artworkView
+            artworkView(cornerRadius: NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverCornerRadius
+                        * artworkSide / NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverSide)
                 .scaleEffect(NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverSide / artworkSide)
                 .frame(width: NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverSide,
                        height: NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverSide)
@@ -434,7 +437,7 @@ struct FullscreenView: View {
     @ViewBuilder var narrowControls: some View {
         VStack(spacing: 20) {
             progressBar
-            songControls(spacing: 60, iconScale: 1.4)
+            songControls(spacing: 48, iconScale: 1.15)
         }
     }
 
@@ -444,7 +447,7 @@ struct FullscreenView: View {
         let side = artworkSide * scale
         let cs = controlScale(for: scale)
         VStack(alignment: .leading, spacing: 0) {
-            artworkView
+            artworkView()
                 .scaleEffect(scale)
                 .frame(width: side, height: side)
             belowArt
@@ -550,7 +553,10 @@ struct FullscreenView: View {
     var body: some View {
         GeometryReader { geo in
             if isNarrow(geo.size) {
-                NarrowPlayerLayout {
+                // The toolbar reaches down into the titlebar to centre on the window controls; keep the
+                // header clear of it, whatever the titlebar's height is.
+                let toolbarBottom = viewmodel.windowControlsCenterY + 19
+                NarrowPlayerLayout(headerTopPadding: toolbarBottom + 8 - geo.safeAreaInsets.top) {
                     narrowHeader
                 } lyrics: {
                     lyrics(padding: 0.5*(geo.size.height), scale: narrowLyricScale(in: geo.size))
