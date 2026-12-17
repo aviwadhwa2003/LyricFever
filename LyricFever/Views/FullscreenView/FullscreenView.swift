@@ -66,20 +66,34 @@ struct FullscreenView: View {
         scale >= 1 ? scale : 1 - Self.controlShrink * (1 - scale)
     }
 
-    /// How much to scale the layout for a window of this size: the art and the lyrics follow it,
-    /// and the text and buttons under the art follow `controlScale`. 1 is the size the layout was
-    /// designed at (a 1512x982 screen). Rounded to steps so a live resize doesn't re-lay-out the
-    /// lyrics every pixel.
-    func layoutScale(in size: CGSize) -> CGFloat {
+    /// The most the layout scale can be from the window's width alone.
+    private func widthScale(in size: CGSize) -> CGFloat {
         let columnWidth = viewmodel.canDisplayLyrics ? size.width / 2 : size.width
-        let byWidth = columnWidth / (artworkSide + 206)
+        return columnWidth / (artworkSide + 206)
+    }
+
+    /// Rounded to steps so a live resize doesn't re-lay-out the lyrics every pixel.
+    private func quantised(_ raw: CGFloat) -> CGFloat {
+        min(max((raw * 40).rounded() / 40, 0.3), 2.0)
+    }
+
+    /// How much to scale the album art for a window of this size; the text and buttons under it
+    /// follow `controlScale`. 1 is the size the layout was designed at (a 1512x982 screen). The
+    /// art has to fit the window, so it follows the smaller of the width and height limits.
+    func layoutScale(in size: CGSize) -> CGFloat {
         // Height = art + margins (scale with the layout) + the controls block (scales with controlScale).
         let k = Self.controlShrink
         let atOrAboveOne = size.height / (artworkSide + 120 + Self.belowArtHeight)
         let belowOne = (size.height - Self.belowArtHeight * (1 - k)) / (artworkSide + 120 + Self.belowArtHeight * k)
         let byHeight = atOrAboveOne >= 1 ? atOrAboveOne : belowOne
-        let raw = min(byWidth, byHeight)
-        return min(max((raw * 40).rounded() / 40, 0.3), 2.0)
+        return quantised(min(widthScale(in: size), byHeight))
+    }
+
+    /// How much to scale the lyric text. Only the window's width matters: the lyrics scroll, so a
+    /// shorter window just shows fewer lines, and shrinking the text there would only make it
+    /// harder to read.
+    func lyricScale(in size: CGSize) -> CGFloat {
+        quantised(widthScale(in: size))
     }
 
     @ViewBuilder var songControls: some View {
@@ -453,7 +467,7 @@ struct FullscreenView: View {
                 albumArt(scale: scale)
                     .frame(width: viewmodel.canDisplayLyrics ? 0.50*(geo.size.width) : geo.size.width, height: geo.size.height)
                 if viewmodel.canDisplayLyrics {
-                    lyrics(padding: 0.5*(geo.size.height), scale: scale)
+                    lyrics(padding: 0.5*(geo.size.height), scale: lyricScale(in: geo.size))
                         .frame(minWidth: 0.50*(geo.size.width), maxWidth: 0.50*(geo.size.width))
                         .transition(.opacity)
                 }
