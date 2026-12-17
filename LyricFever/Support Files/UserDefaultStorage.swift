@@ -60,6 +60,9 @@ class UserDefaultStorage {
     // False: Spotify, True: Apple Music
     @ObservableUserDefault(.init(key: "spotifyOrAppleMusic", defaultValue: false, store: .standard))
     @ObservationIgnored var spotifyOrAppleMusic: Bool
+    /// Whether the fullscreen window was open when the app last ran, so it comes back at launch.
+    @ObservableUserDefault(.init(key: "fullscreenWasOpen", defaultValue: false, store: .standard))
+    @ObservationIgnored var fullscreenWasOpen: Bool
     @ObservableUserDefault(.init(key: "latestUpdateWindowShown", defaultValue: 0, store: .standard))
     @ObservationIgnored var latestUpdateWindowShown: Int
     #endif
