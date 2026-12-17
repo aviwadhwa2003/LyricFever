@@ -605,8 +605,10 @@ struct LyricsNSScrollView: NSViewRepresentable {
 
         // Showing or hiding the translations (nothing else changing): remember where every line is
         // and what its translation looked like, to animate from once they have been laid out again.
+        // Also before the first line, when no lyric is current yet (currentIndex is nil): the view then sits at
+        // its pre-position with the first line anchored, so the lines below glide the same way.
         let translationToggled = !lyricsChanged && !scaleChanged && !indexBecameValid
-            && currentIndex != nil && currentIndex == c.prevIndex
+            && currentIndex == c.prevIndex
             && translatedLyric.isEmpty != c.prevTranslated.isEmpty
         var tuckBefore: (originY: CGFloat, tops: [CGFloat], snapshots: [LyricCellView.TranslationSnapshot?])?
         if translationToggled {
@@ -632,9 +634,14 @@ struct LyricsNSScrollView: NSViewRepresentable {
         // For layout-only changes (romanization / translation toggle) correct the scroll
         // position synchronously — before AppKit renders — so the user never sees a jump.
         let layoutOnlyChange = needsRefresh && !indexJustChanged && !lyricsChanged
-        if layoutOnlyChange, let idx = currentIndex {
+        // With no current line the scroll position stays where the pre-position put it, so only the
+        // tuck animation (anchored at the first line) needs to run.
+        if layoutOnlyChange, currentIndex != nil || tuckBefore != nil {
+            let idx = currentIndex ?? 0
             c.documentView.layoutSubtreeIfNeeded()
-            scrollToCenter(coordinator: c, index: idx, animated: false)
+            if currentIndex != nil {
+                scrollToCenter(coordinator: c, index: idx, animated: false)
+            }
 
             if let before = tuckBefore, before.tops.count == c.documentView.lyricViews.count {
                 // The lyric stays put; every line below glides from where it was to where it is
