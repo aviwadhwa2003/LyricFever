@@ -401,6 +401,7 @@ struct LyricFever: App {
                 }
         }
         .defaultSize(width: min(1280, NSScreen.mainWidth), height: min(820, NSScreen.mainHeight))
+        .commands { FullscreenCommands() }
         .windowResizability(.contentMinSize)
         Window("Lyric Fever: Onboarding", id: "onboarding") { // << here !!
             OnboardingWindow().frame(minWidth: 700, maxWidth: 700, minHeight: 600, maxHeight: 600, alignment: .center)

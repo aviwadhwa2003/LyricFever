@@ -221,6 +221,16 @@ import MediaRemoteAdapter
     var showLyrics = true
     #if os(macOS)
     var fullscreen = false
+    /// Whether the fullscreen window's Search popover is open. Held here so the menu bar's ⌘F can open it.
+    var showFullscreenSearch = false
+
+    /// Moves the volume by `delta` (0...100), from the player's own volume so a change made in the player
+    /// isn't undone, and moves the slider with it.
+    func adjustVolume(by delta: Int) {
+        let newVolume = min(100, max(0, currentPlayerInstance.volume + delta))
+        currentPlayerInstance.setVolume(to: Double(newVolume))
+        currentVolume = newVolume
+    }
     var spotifyConnectDelay: Bool = false
     var airplayDelay: Bool = false
     #endif
