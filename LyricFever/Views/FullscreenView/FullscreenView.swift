@@ -22,6 +22,8 @@ struct FullscreenView: View {
     /// The Search popover's fields and results, kept here so they survive the popover closing.
     @State var searchSession = SearchSession()
     @State var volumeBeforeMute = 50
+    /// The window's width, so the toolbar can shrink its volume slider in a narrow window.
+    @State var windowWidth: CGFloat = 1000
     @State var supportedLanguages: [Locale.Language] = []
 
     enum HoverOptions {
@@ -100,22 +102,33 @@ struct FullscreenView: View {
         quantised(widthScale(in: size))
     }
 
-    @ViewBuilder var songControls: some View {
-        HStack(spacing: 28) {
+    /// The lyric scale when the lyrics take the whole window width (the narrow layout) instead of half.
+    func narrowLyricScale(in size: CGSize) -> CGFloat {
+        quantised(size.width / (artworkSide + 206))
+    }
+
+    /// Whether the window is narrow enough for the portrait layout. Only with lyrics showing: without
+    /// them the single column of art and controls already suits a narrow window.
+    func isNarrow(_ size: CGSize) -> Bool {
+        viewmodel.canDisplayLyrics && size.width < NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.switchWidth
+    }
+
+    @ViewBuilder func songControls(spacing: CGFloat = 28, iconScale: CGFloat = 1) -> some View {
+        HStack(spacing: spacing) {
             Button { viewmodel.currentPlayerInstance.rewind() } label: {
-                Image(systemName: "backward.fill").font(.system(size: 26))
+                Image(systemName: "backward.fill").font(.system(size: 26 * iconScale))
             }
             .onHover { currentHover = $0 ? .rewind : .none }
             Button { viewmodel.togglePlayback() } label: {
                 Image(systemName: viewmodel.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 36))
-                    .frame(width: 40)
+                    .font(.system(size: 36 * iconScale))
+                    .frame(width: 40 * iconScale)
                     .contentTransition(.symbolEffect(.replace, options: .speed(2)))
             }
             .onHover { currentHover = $0 ? .playpause : .none }
             .keyboardShortcut(" ", modifiers: [])
             Button { viewmodel.currentPlayerInstance.forward() } label: {
-                Image(systemName: "forward.fill").font(.system(size: 26))
+                Image(systemName: "forward.fill").font(.system(size: 26 * iconScale))
             }
             .onHover { currentHover = $0 ? .forward : .none }
         }
@@ -226,6 +239,12 @@ struct FullscreenView: View {
         }
     }
 
+    /// The volume slider is 120pt, but gives way in a narrow window so the toolbar never runs into the
+    /// window controls: the rest of the toolbar and the controls need about 385pt.
+    var volumeSliderWidth: CGFloat {
+        min(120, max(36, windowWidth - 385))
+    }
+
     @ViewBuilder var glassToolbar: some View {
         #if os(macOS)
         let highlightTip = NewSettings()
@@ -243,7 +262,7 @@ struct FullscreenView: View {
             Slider(value: volumeBinding, in: 0...100) { Text("Volume") }
                 .labelsHidden()
                 .tint(.secondary)
-                .frame(width: 120)
+                .frame(width: volumeSliderWidth)
             Divider().frame(height: 18)
             Button {
                 viewmodel.showLyrics.toggle()
@@ -377,7 +396,7 @@ struct FullscreenView: View {
             .padding(.top, 24)
             progressBar
                 .padding(.top, 14)
-            songControls
+            songControls()
                 .padding(.top, 14)
             Text(isPlaybackHover ? displayHoverTooltip() : "")
                 .textCase(.uppercase)
@@ -385,6 +404,37 @@ struct FullscreenView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 20)
                 .padding(.top, 6)
+        }
+    }
+
+    /// The narrow layout's header: a small cover with the title and artist beside it.
+    @ViewBuilder var narrowHeader: some View {
+        HStack(spacing: 14) {
+            artworkView
+                .scaleEffect(NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverSide / artworkSide)
+                .frame(width: NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverSide,
+                       height: NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.coverSide)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: viewmodel.currentlyPlayingName ?? "")
+                    .font(.title2)
+                    .bold()
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(verbatim: [viewmodel.currentlyPlayingArtist, viewmodel.currentAlbumName]
+                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — "))
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// The narrow layout's bottom block: the progress bar, then larger transport buttons.
+    @ViewBuilder var narrowControls: some View {
+        VStack(spacing: 20) {
+            progressBar
+            songControls(spacing: 60, iconScale: 1.4)
         }
     }
 
@@ -499,18 +549,30 @@ struct FullscreenView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let scale = layoutScale(in: geo.size)
-            HStack(spacing: 0) {
-                albumArt(scale: scale)
-                    .frame(width: viewmodel.canDisplayLyrics ? 0.50*(geo.size.width) : geo.size.width, height: geo.size.height)
-                if viewmodel.canDisplayLyrics {
-                    lyrics(padding: 0.5*(geo.size.height), scale: lyricScale(in: geo.size))
-                        .frame(minWidth: 0.50*(geo.size.width), maxWidth: 0.50*(geo.size.width))
-                        .transition(.opacity)
+            if isNarrow(geo.size) {
+                NarrowPlayerLayout {
+                    narrowHeader
+                } lyrics: {
+                    lyrics(padding: 0.5*(geo.size.height), scale: narrowLyricScale(in: geo.size))
+                        .padding(.horizontal, 8)
+                } controls: {
+                    narrowControls
                 }
+            } else {
+                let scale = layoutScale(in: geo.size)
+                HStack(spacing: 0) {
+                    albumArt(scale: scale)
+                        .frame(width: viewmodel.canDisplayLyrics ? 0.50*(geo.size.width) : geo.size.width, height: geo.size.height)
+                    if viewmodel.canDisplayLyrics {
+                        lyrics(padding: 0.5*(geo.size.height), scale: lyricScale(in: geo.size))
+                            .frame(minWidth: 0.50*(geo.size.width), maxWidth: 0.50*(geo.size.width))
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.25), value: viewmodel.canDisplayLyrics)
             }
-            .animation(.easeInOut(duration: 0.25), value: viewmodel.canDisplayLyrics)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         .overlay(alignment: .topTrailing) {
             // Vertically centred on the window's traffic lights. The rest of the content stays
             // below the titlebar (the safe area); only this overlay reaches up into it.
