@@ -57,6 +57,9 @@ struct FullscreenView: View {
     /// Album art edge at scale 1 (the layout was designed at this size). The same with or without
     /// lyrics: hiding them only glides the art and controls to the middle, as Apple Music does,
     /// instead of also growing them.
+    /// The portrait lyrics pane's distance from the window's top edge.
+    @State private var portraitLyricsTop: CGFloat = 0
+
     var artworkSide: CGFloat { 550 }
 
     /// Height of the title, progress bar, controls and hint under the art, at scale 1.
@@ -562,7 +565,12 @@ struct FullscreenView: View {
     /// is a strong ease-out (full speed at once, a long soft landing) over about a third of a second.
     static let lyricsToggleAnimation = Animation.timingCurve(0.25, 0.6, 0.3, 1, duration: 0.34)
 
-    @ViewBuilder func lyrics(padding: CGFloat, scale: CGFloat, topAnchorOffset: CGFloat? = nil) -> some View {
+    /// `overscan` is how far above the pane the lyrics view reaches (a mask hides it). AppKit only draws
+    /// what is inside a scroll view's visible rect, and on a line change the view jumps to its new
+    /// position at once while the lines slide there from their old ones: the outgoing lyric, whose upper
+    /// rows now sit above the portrait pane, would have nothing drawn and vanish instead of sliding up.
+    /// The window's top edge limits what is drawn, so the portrait pane reaches up to it.
+    @ViewBuilder func lyrics(padding: CGFloat, scale: CGFloat, topAnchorOffset: CGFloat? = nil, overscan: CGFloat = 0) -> some View {
         let lyricsEmpty = viewmodel.currentlyPlayingLyrics.isEmpty
         ZStack {
             // Scroll view is always fully opaque so it can pre-position silently
@@ -575,13 +583,13 @@ struct FullscreenView: View {
                 chineseConversionLyrics: viewmodel.chineseConversionLyrics,
                 translatedLyric:         viewmodel.translatedLyric,
                 blurFullscreen:          viewmodel.userDefaultStorage.blurFullscreen,
-                padding:                 padding,
+                padding:                 padding + overscan,
                 // [word-sync] The player clock includes a 400ms lead while fullscreen is open so
                 // line-change animations land on time; word highlighting should follow the actual audio.
                 isPlaying:               viewmodel.isPlaying,
                 currentTimeMS:           { viewmodel.currentTimeValue(for: Date()) - (viewmodel.animatedDisplay ? 400 : 0) },
                 scale:                   scale,
-                topAnchorOffset:         topAnchorOffset
+                topAnchorOffset:         topAnchorOffset.map { $0 + overscan }
             )
             .mask {
               if let topAnchorOffset {
@@ -589,6 +597,7 @@ struct FullscreenView: View {
                 // edge, so a fade proportional to the height would dim it in a tall window. The top one
                 // spans the single row of the previous lyric kept at the very top, fading it out upwards.
                 VStack(spacing: 0) {
+                    Color.clear.frame(height: overscan)
                     LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
                         .frame(height: 30 * scale)
                     Color.black
@@ -617,6 +626,9 @@ struct FullscreenView: View {
                 )
               }
             }
+            // Reaches above the pane by `overscan` (the mask above hides it); the layout still sees the pane.
+            .padding(.top, -overscan)
+            .allowsHitTesting(overscan == 0)
             #endif
             // ProgressView sits on top and fades out once lyrics are ready,
             // revealing the already-positioned scroll view underneath.
@@ -648,8 +660,11 @@ struct FullscreenView: View {
                 NarrowPlayerLayout(headerTopPadding: toolbarBottom + 8 - geo.safeAreaInsets.top) {
                     narrowHeader
                 } lyrics: {
-                    lyrics(padding: 0.5*(geo.size.height), scale: narrowLyricScale(in: geo.size), topAnchorOffset: 0)
+                    lyrics(padding: 0.5*(geo.size.height), scale: narrowLyricScale(in: geo.size), topAnchorOffset: 0,
+                           overscan: min(max(0, portraitLyricsTop), 400))
                         .padding(.horizontal, 8)
+                        // How far down the window the pane starts: how much room there is above it to draw in.
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { portraitLyricsTop = $0 }
                         // The pane's top edge is the top of the previous lyric's last row, so the gap
                         // under the header is the pane's own.
                         .padding(.top, NarrowPlayerLayout<EmptyView, EmptyView, EmptyView>.lyricsGap)

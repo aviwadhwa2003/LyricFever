@@ -719,6 +719,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
         var prevTranslated:        [String]     = []
         var prevBlur:              Bool         = false
         var prevPadding:           CGFloat      = 0
+        var prevTopAnchor:         CGFloat?     = nil
         var prevScale:             CGFloat      = 1
         /// Set when lyrics change so only the first async fires the pre-position logic.
         var pendingPrePosition:    Bool         = false
@@ -977,6 +978,13 @@ struct LyricsNSScrollView: NSViewRepresentable {
             scrollToCenter(coordinator: c, index: idx, animated: false)
         }
 
+        // The anchor moved (the portrait pane reaches further up once its place in the window is known):
+        // put the lines where they belong at once, not by gliding there.
+        let anchorChanged = topAnchorOffset != c.prevTopAnchor
+        let firstAnchor = c.prevTopAnchor == nil
+        c.prevTopAnchor = topAnchorOffset
+        if anchorChanged, !firstAnchor, primary == nil, !lyrics.isEmpty { c.pendingPrePosition = true }
+
         // Scroll after layout has settled.
         let targetIndex = scrollIndex(primary: primary, focused: c.lastFocusedIndices)
         DispatchQueue.main.async { [c] in
@@ -988,7 +996,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 // (LyricFever was opened mid-song), jump straight to the line: animating from the
                 // top would cascade every line up the screen.
                 let jumpsFar = lyricsChanged || (indexBecameValid && idx > 1)
-                self.scrollToCenter(coordinator: c, index: idx, animated: !jumpsFar)
+                self.scrollToCenter(coordinator: c, index: idx, animated: !jumpsFar && !(anchorChanged && !firstAnchor))
             } else if c.pendingPrePosition, !self.lyrics.isEmpty {
                 // New song loaded, no lyric active yet.
                 // Consume the flag immediately so only THIS async fires the pre-position.
