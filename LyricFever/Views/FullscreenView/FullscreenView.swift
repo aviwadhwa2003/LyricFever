@@ -152,6 +152,12 @@ struct FullscreenView: View {
         )
     }
 
+    /// Whether translation, romanization or Chinese conversion is on, for the translation button's selected look.
+    var translationOptionActive: Bool {
+        let settings = viewmodel.userDefaultStorage
+        return !viewmodel.currentlyPlayingLyrics.isEmpty && (settings.translate || settings.romanize || settings.chinesePreference != 0)
+    }
+
     @ViewBuilder var translationMenu: some View {
         Menu {
             TranslationOptionsContent(supportedLanguages: supportedLanguages)
@@ -160,7 +166,7 @@ struct FullscreenView: View {
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
-        .buttonStyle(ToolbarButtonStyle())
+        .buttonStyle(ToolbarButtonStyle(selected: translationOptionActive))
         .fixedSize()
         .onHover { currentHover = $0 ? .translate : .none }
         .overlay(alignment: .bottom) { toolbarTip(.translate) }
@@ -181,12 +187,17 @@ struct FullscreenView: View {
         }
     }
 
+    /// `selected` marks a toggle that is on, as Apple Music does: a light filled circle behind a dark icon.
     struct ToolbarButtonStyle: ButtonStyle {
+        var selected = false
         @State private var hovering = false
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
                 .frame(width: 30, height: 30)
-                .background(Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.22 : (hovering ? 0.12 : 0))))
+                .foregroundStyle(selected ? AnyShapeStyle(Color.black.opacity(0.85)) : AnyShapeStyle(.primary))
+                .background(Circle().fill(selected
+                    ? Color.white.opacity(configuration.isPressed ? 0.7 : (hovering ? 0.95 : 0.88))
+                    : Color.primary.opacity(configuration.isPressed ? 0.22 : (hovering ? 0.12 : 0))))
                 .contentShape(Circle())
                 .onHover { hovering = $0 }
         }
@@ -235,9 +246,9 @@ struct FullscreenView: View {
             Button {
                 viewmodel.showLyrics.toggle()
             } label: {
-                toolbarIcon("music.note.list", dimmed: !viewmodel.showLyrics)
+                toolbarIcon("music.note.list")
             }
-            .buttonStyle(ToolbarButtonStyle())
+            .buttonStyle(ToolbarButtonStyle(selected: viewmodel.showLyrics && !viewmodel.currentlyPlayingLyrics.isEmpty))
             .onHover { currentHover = $0 ? .showlyrics : .none }
             .overlay(alignment: .bottom) { toolbarTip(.showlyrics) }
             .keyboardShortcut("h")
@@ -422,7 +433,7 @@ struct FullscreenView: View {
             case .none:
                 ""
             case .translate:
-                viewmodel.userDefaultStorage.translate ? "Hide translations (⌘ + T)" : "Translate lyrics (⌘ + T)"
+                "Translation settings"
             case .settings:
                 "Display fullscreen options"
             case .sharing:
