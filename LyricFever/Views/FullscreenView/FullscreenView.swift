@@ -213,39 +213,52 @@ struct FullscreenView: View {
         }
     }
 
-    /// `selected` marks a toggle that is on, as Apple Music does: a light filled circle behind a dark icon.
+    /// `selected` marks a toggle that is on, as Apple Music does: a light translucent disc with the icon
+    /// cut out of it, so the toolbar shows through the glyph.
     struct ToolbarButtonStyle: ButtonStyle {
         var selected = false
         @State private var hovering = false
         func makeBody(configuration: Configuration) -> some View {
-            let lift = configuration.isPressed ? -0.1 : (hovering ? 0.05 : 0)
-            configuration.label
-                .frame(width: 30, height: 30)
-                .foregroundStyle(selected ? AnyShapeStyle(Color.black.opacity(0.78)) : AnyShapeStyle(.primary))
-                .background {
-                    if selected {
-                        if #available(macOS 26.0, iOS 26.0, *) {
-                            // Liquid Glass with a light fill over it (the glass's own tint is too faint to read as
-                            // selected): translucent, tinted by the backdrop, with the glass edge, like Apple Music's.
-                            Circle()
-                                .fill(Color.white.opacity(configuration.isPressed ? 0.6 : (hovering ? 0.78 : 0.7)))
-                                .frame(width: 34, height: 34)
-                                .glassEffect(.regular, in: .circle)
-                        } else {
-                            // Translucent, so the backdrop tints it, with a soft lit edge.
-                            Circle()
-                                .fill(LinearGradient(colors: [Color.white.opacity(0.92 + lift), Color.white.opacity(0.76 + lift)],
-                                                     startPoint: .top, endPoint: .bottom))
-                                .overlay(Circle().strokeBorder(Color.white.opacity(0.55), lineWidth: 1))
-                                .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
-                                .frame(width: 34, height: 34)
-                        }
-                    } else {
-                        Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.22 : (hovering ? 0.12 : 0)))
+            let level = configuration.isPressed ? 0.6 : (hovering ? 0.78 : 0.7)
+            if selected {
+                // The label only reserves the space; the disc has its shape punched out of it.
+                configuration.label
+                    .frame(width: 30, height: 30)
+                    .opacity(0)
+                    .background {
+                        disc(level: level)
+                            .mask {
+                                Rectangle()
+                                    .overlay { configuration.label.frame(width: 30, height: 30).blendMode(.destinationOut) }
+                                    .compositingGroup()
+                            }
                     }
-                }
-                .contentShape(Circle())
-                .onHover { hovering = $0 }
+                    .contentShape(Circle())
+                    .onHover { hovering = $0 }
+            } else {
+                configuration.label
+                    .frame(width: 30, height: 30)
+                    .foregroundStyle(.primary)
+                    .background(Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.22 : (hovering ? 0.12 : 0))))
+                    .contentShape(Circle())
+                    .onHover { hovering = $0 }
+            }
+        }
+
+        @ViewBuilder private func disc(level: Double) -> some View {
+            if #available(macOS 26.0, iOS 26.0, *) {
+                // Liquid Glass with a light fill over it (the glass's own tint is too faint to read as selected).
+                Circle().fill(Color.white.opacity(level))
+                    .frame(width: 34, height: 34)
+                    .glassEffect(.regular, in: .circle)
+            } else {
+                Circle()
+                    .fill(LinearGradient(colors: [Color.white.opacity(level + 0.2), Color.white.opacity(level + 0.04)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.55), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+                    .frame(width: 34, height: 34)
+            }
         }
     }
 
