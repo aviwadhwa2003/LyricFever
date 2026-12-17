@@ -59,6 +59,7 @@ extension AppleMusicLyrics {
 
         override func layout() {
             super.layout()
+            refreshDisplayEnvironment()
             updateDrawableSize()
         }
 
@@ -149,7 +150,10 @@ extension AppleMusicLyrics {
         }
 
         private func refreshDisplayEnvironment() {
-            let backingScaleFactor = convertToBacking(NSSize(width: 1, height: 1)).width
+            // `convertToBacking` on a view that has no size yet (it is created before SwiftUI lays it
+            // out) answers with infinity, which made the blur radius infinite and the whole backdrop
+            // one flat colour. The window's own scale is always well defined.
+            let backingScaleFactor = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
             let isDarkAppearance = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             renderer.setDisplayEnvironment(
                 backingScaleFactor: backingScaleFactor,
