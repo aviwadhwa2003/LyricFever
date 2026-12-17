@@ -693,8 +693,12 @@ import MediaRemoteAdapter
     }
     
     #if os(macOS)
+    /// Set once the app is quitting: the windows closing then is not the user closing them.
+    @ObservationIgnored var isTerminating = false
+
     func saveKaraokeFontOnTermination() {
         // This code will be executed just before the app terminates
+        isTerminating = true
      UserDefaults.standard.set(karaokeFont.fontName, forKey: "karaokeFontName")
      UserDefaults.standard.set(Double(karaokeFont.pointSize), forKey: "karaokeFontSize")
     }
@@ -777,6 +781,11 @@ import MediaRemoteAdapter
     
     func onAppear(_ openWindow: OpenWindowAction) {
         setCurrentProperties()
+        // The fullscreen window comes back if it was open when the app last quit, as the karaoke
+        // panel does. Not before onboarding: that window has the floor until it's done.
+        if userDefaultStorage.hasOnboarded, userDefaultStorage.fullscreenWasOpen {
+            displayFullscreen = true
+        }
     }
     
     func onCurrentlyPlayingIDChange() async {

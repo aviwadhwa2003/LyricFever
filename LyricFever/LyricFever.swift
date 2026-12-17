@@ -342,6 +342,7 @@ struct LyricFever: App {
                 .preferredColorScheme(.dark)
                 .environment(viewmodel)
                 .onAppear {
+                    viewmodel.userDefaultStorage.fullscreenWasOpen = true
                     Task { @MainActor in
                         // Opens as a regular window; the green button (or ⌃⌘F) makes it full screen.
                         let window = NSApp.windows.first {$0.identifier?.rawValue == "fullscreen"}
@@ -385,6 +386,10 @@ struct LyricFever: App {
                     }
                 }
                 .onDisappear {
+                    // Closed by the user, not by the app quitting (which should leave it to reopen).
+                    if !viewmodel.isTerminating {
+                        viewmodel.userDefaultStorage.fullscreenWasOpen = false
+                    }
                     NSApp.setActivationPolicy(.accessory)
                     viewmodel.fullscreen = false
                     viewmodel.fullscreenOnActiveSpace = false
