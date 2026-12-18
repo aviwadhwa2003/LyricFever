@@ -152,7 +152,10 @@ struct FullscreenView: View {
     var volumeBinding: Binding<Double> {
         Binding(
             get: { Double(viewmodel.currentVolume) },
-            set: { viewmodel.setVolume(to: Int($0)) }
+            set: { newValue in
+                viewmodel.currentPlayerInstance.setVolume(to: newValue)
+                viewmodel.currentVolume = Int(newValue)
+            }
         )
     }
 
@@ -248,11 +251,15 @@ struct FullscreenView: View {
     }
 
     func toggleMute() {
+        let player = viewmodel.currentPlayerInstance
         if viewmodel.currentVolume == 0 {
-            viewmodel.setVolume(to: volumeBeforeMute > 0 ? volumeBeforeMute : 50)
+            let restore = volumeBeforeMute > 0 ? volumeBeforeMute : 50
+            player.setVolume(to: Double(restore))
+            viewmodel.currentVolume = restore
         } else {
             volumeBeforeMute = viewmodel.currentVolume
-            viewmodel.setVolume(to: 0)
+            player.setVolume(to: 0)
+            viewmodel.currentVolume = 0
         }
     }
 
@@ -549,19 +556,11 @@ struct FullscreenView: View {
                 .ignoresSafeArea()
             #endif
         }
-        #if os(macOS)
-        // Nothing announces a volume change made in the player or from a phone, so ask: on appearing, on a
-        // change of player, and then every second while the window can be seen.
-        .task(id: viewmodel.currentPlayer) {
-            await viewmodel.syncVolume()
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                if viewmodel.fullscreenOnActiveSpace {
-                    await viewmodel.syncVolume()
-                }
+        .onAppear {
+            if !viewmodel.isStopped {
+                viewmodel.currentVolume = viewmodel.currentPlayerInstance.volume
             }
         }
-        #endif
     }
 }
 
