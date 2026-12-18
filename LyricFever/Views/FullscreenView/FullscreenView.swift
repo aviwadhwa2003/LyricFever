@@ -180,59 +180,32 @@ struct FullscreenView: View {
         }
     }
 
-    /// `selected` marks a toggle that is on, as Apple Music does: a light translucent disc with the icon
-    /// cut out of it, so the toolbar shows through the glyph.
+    /// A circular toolbar button that lights up under the pointer. `selected` marks a toggle that is on,
+    /// with a disc of accent-tinted glass.
     struct ToolbarButtonStyle: ButtonStyle {
         var selected = false
         @State private var hovering = false
         func makeBody(configuration: Configuration) -> some View {
-            let level = configuration.isPressed ? 0.6 : (hovering ? 0.78 : 0.7)
-            if selected {
-                // The label only reserves the space; the disc has its shape punched out of it.
-                configuration.label
-                    .frame(width: 30, height: 30)
-                    .opacity(0)
-                    .background {
-                        disc(level: level)
-                            .mask {
-                                Rectangle()
-                                    .overlay { configuration.label.frame(width: 30, height: 30).blendMode(.destinationOut) }
-                                    .compositingGroup()
-                            }
-                    }
-                    .contentShape(Circle())
-                    .onHover { hovering = $0 }
+            let label = configuration.label
+                .frame(width: 30, height: 30)
+                .foregroundStyle(selected ? Color.white : Color.primary)
+                .background(Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.22 : (hovering ? 0.12 : 0))))
+                .contentShape(Circle())
+                .onHover { hovering = $0 }
+            if !selected {
+                label
+            } else if #available(macOS 26.0, iOS 26.0, *) {
+                label.glassEffect(.regular.tint(.accentColor).interactive(), in: .circle)
             } else {
-                configuration.label
-                    .frame(width: 30, height: 30)
-                    .foregroundStyle(.primary)
-                    .background(Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.22 : (hovering ? 0.12 : 0))))
-                    .contentShape(Circle())
-                    .onHover { hovering = $0 }
-            }
-        }
-
-        @ViewBuilder private func disc(level: Double) -> some View {
-            if #available(macOS 26.0, iOS 26.0, *) {
-                // Liquid Glass with a light fill over it (the glass's own tint is too faint to read as selected).
-                Circle().fill(Color.white.opacity(level))
-                    .frame(width: 34, height: 34)
-                    .glassEffect(.regular, in: .circle)
-            } else {
-                Circle()
-                    .fill(LinearGradient(colors: [Color.white.opacity(level + 0.2), Color.white.opacity(level + 0.04)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.55), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
-                    .frame(width: 34, height: 34)
+                label.background(Color.accentColor, in: .circle)
             }
         }
     }
 
     @ViewBuilder func toolbarIcon(_ name: String, dimmed: Bool = false) -> some View {
         Image(systemName: name)
-            .font(.system(size: 15, weight: .medium))
-            .frame(width: 28, height: 28)
+            .font(.system(size: 16, weight: .medium))
+            .frame(width: 18, height: 18)
             .contentShape(Rectangle())
             .opacity(dimmed ? 0.4 : 1)
     }
@@ -251,14 +224,14 @@ struct FullscreenView: View {
     }
 
     @ViewBuilder var glassToolbar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             Button {
                 toggleMute()
             } label: {
                 Image(systemName: viewmodel.currentVolume == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: Double(viewmodel.currentVolume)/100)
                     .contentTransition(.symbolEffect(.replace))
-                    .font(.system(size: 15, weight: .medium))
-                    .frame(width: 28, height: 28)
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(width: 18, height: 18)
             }
             .buttonStyle(ToolbarButtonStyle())
             Slider(value: volumeBinding, in: 0...100) { Text("Volume") }
@@ -292,8 +265,7 @@ struct FullscreenView: View {
             }
             #endif
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
+        .padding(3)
         .focusedSceneValue(\.fullscreenControls, FullscreenControls(
             showLyrics: viewmodel.showLyrics,
             canSearch: viewmodel.userDefaultStorage.hasOnboarded,
@@ -516,8 +488,8 @@ struct FullscreenView: View {
             // below the titlebar (the safe area); only this overlay reaches up into it.
             #if os(macOS)
             glassToolbar
-                // The capsule is 38pt tall (28pt buttons + 5pt padding top and bottom).
-                .padding(.top, max(0, viewmodel.windowControlsCenterY - 19))
+                // The capsule is 36pt tall (30pt buttons + 3pt padding top and bottom).
+                .padding(.top, max(0, viewmodel.windowControlsCenterY - 18))
                 .padding(.trailing, 12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .ignoresSafeArea(.container, edges: .top)
