@@ -35,9 +35,6 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
     final class WindowView: NSView {
         var onControlsCenterY: (CGFloat) -> Void = { _ in }
         private var observers: [NSObjectProtocol] = []
-        /// True from the start of the move into full screen until the window has left it again.
-        private var isInFullScreen = false
-
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             observers.forEach(NotificationCenter.default.removeObserver)
@@ -64,19 +61,9 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
                         }
                     }
                 }
-            // Full screen only auto-hides the titlebar when the window has no toolbar, so the
-            // toolbar (see apply) is dropped on the way in and restored on the way out.
-            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
-                MainActor.assumeIsolated {
-                    guard let self, let window else { return }
-                    self.isInFullScreen = true
-                    window.toolbar = nil
-                }
-            })
             observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                 MainActor.assumeIsolated {
                     guard let self, let window else { return }
-                    self.isInFullScreen = false
                     self.apply(to: window)
                     DispatchQueue.main.async { self.measureControls(in: window) }
                 }
@@ -99,16 +86,11 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.titlebarSeparatorStyle = .none
+            // With the toolbar (see FullscreenView), this gives the full-height titlebar, with larger,
+            // vertically centred traffic lights and the larger corner radius.
+            window.toolbarStyle = .unified
             // An empty unified toolbar is what gives a titled window the full-height titlebar,
             // with larger, vertically centred traffic lights and the larger corner radius.
-            if !isInFullScreen, window.toolbar == nil {
-                window.toolbar = NSToolbar()
-                window.toolbarStyle = .unified
-                DispatchQueue.main.async { [weak self, weak window] in
-                    guard let self, let window else { return }
-                    self.measureControls(in: window)
-                }
-            }
             measureControls(in: window)
         }
 
