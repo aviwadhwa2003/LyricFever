@@ -633,6 +633,53 @@ class LyricsDocumentView: NSView {
 /// scrolling and momentum (all delivered as scroll-wheel events), swipe and pinch gestures,
 /// and the keyboard scroll commands (arrows, space, page up/down, home/end).
 class NonScrollableScrollView: NSScrollView {
+    /// The lyrics view on screen, for `recede`: SwiftUI no longer updates a view it is removing.
+    static weak var current: NonScrollableScrollView?
+    /// Set by hiding the lyrics, so the view that next shows them grows back in.
+    private static var hidden = false
+    private var growsOnResize = false
+
+    /// Called by the view that is being created.
+    func becomeCurrent() {
+        Self.current = self
+        wantsLayer = true
+        growsOnResize = Self.hidden
+        Self.hidden = false
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if growsOnResize, newSize.width > 0, newSize.height > 0 {
+            growsOnResize = false
+            recede(hiding: false)
+        }
+    }
+
+    /// Shrinks the lyrics toward their centre, "into" the window, as they hide, and back as they show.
+    /// Core Animation does this to the drawn layers: scaling the view from SwiftUI drew every glyph
+    /// again on each frame and dropped frames.
+    func recede(hiding: Bool) {
+        Self.hidden = hiding
+        guard let layer, bounds.width > 0 else { return }
+        let scale: CGFloat = 0.94
+        // The layer scales about its origin, so move it back by half of what it loses.
+        var small = CATransform3DMakeTranslation(bounds.midX * (1 - scale), bounds.midY * (1 - scale), 0)
+        small = CATransform3DScale(small, scale, scale, 1)
+        let animation = CABasicAnimation(keyPath: "sublayerTransform")
+        // From wherever it is, if the last one is still running.
+        let onScreen = layer.animation(forKey: "recede") != nil ? layer.presentation()?.sublayerTransform : nil
+        animation.fromValue = onScreen ?? (hiding ? CATransform3DIdentity : small)
+        animation.toValue = hiding ? small : CATransform3DIdentity
+        // The same timing as the blur and fade (see the lyrics' transition).
+        animation.duration = hiding ? 0.2 : 0.35
+        animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + (hiding ? 0.02 : 0.1)
+        animation.timingFunction = hiding ? CAMediaTimingFunction(name: .easeInEaseOut)
+                                          : CAMediaTimingFunction(controlPoints: 0.25, 0.6, 0.3, 1)
+        animation.fillMode = hiding ? .both : .backwards
+        animation.isRemovedOnCompletion = !hiding
+        layer.add(animation, forKey: "recede")
+    }
+
     override var acceptsFirstResponder: Bool { false }
     override func scrollWheel(with event: NSEvent) { /* user scrolling disabled */ }
     override func swipe(with event: NSEvent) {}
@@ -757,6 +804,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NonScrollableScrollView {
         let scrollView = NonScrollableScrollView()
+        scrollView.becomeCurrent()
         scrollView.hasVerticalScroller   = false
         scrollView.hasHorizontalScroller = false
         scrollView.drawsBackground       = false
