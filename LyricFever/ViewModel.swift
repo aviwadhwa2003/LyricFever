@@ -486,6 +486,10 @@ import MediaRemoteAdapter
     }
     
     private var fallbackArtworkForCurrentTrack: NSImage? {
+        // MediaRemote supplies Apple Music's cover. A track with no Spotify match gets no Spotify colour, so use the cover's
+        if currentPlayer == .appleMusic, currentlyPlaying?.count != 22 {
+            return artworkImage
+        }
         guard let artworkImage, let fallbackArtworkTrackID, fallbackArtworkTrackID == currentlyPlaying else {
             return nil
         }
@@ -506,20 +510,13 @@ import MediaRemoteAdapter
     }
 
     func callColorDataServiceOnLyricColorOrArtwork(colorData: Int32?) {
-        if currentPlayer == .appleMusic {
-            if let currentlyPlaying, let backgroundColor = artworkImage?.findWhiteTextLegibleMostSaturatedDominantColor() {
-                ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
-                print("ViewModel Refresh Lyrics: New color \(backgroundColor) saved for track \(currentlyPlaying)")
-            }
-        } else {
-            if let currentlyPlaying, let backgroundColor = colorData {
-                ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
-                print("ViewModel Refresh Lyrics: New color \(backgroundColor) saved for track \(currentlyPlaying)")
-            } else if let currentlyPlaying, let backgroundColor = fallbackArtworkForCurrentTrack?.findWhiteTextLegibleMostSaturatedDominantColor() {
-                // The lyric provider had no colour (only Spotify supplies one): use the artwork's
-                ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
-                print("ViewModel Refresh Lyrics: New color \(backgroundColor) from fallback artwork saved for track \(currentlyPlaying)")
-            }
+        if let currentlyPlaying, let backgroundColor = colorData {
+            ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
+            print("ViewModel Refresh Lyrics: New color \(backgroundColor) saved for track \(currentlyPlaying)")
+        } else if let currentlyPlaying, let backgroundColor = fallbackArtworkForCurrentTrack?.findWhiteTextLegibleMostSaturatedDominantColor() {
+            // The lyric provider had no colour (only Spotify supplies one): use the artwork's
+            ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
+            print("ViewModel Refresh Lyrics: New color \(backgroundColor) from fallback artwork saved for track \(currentlyPlaying)")
         }
     }
     
@@ -1333,11 +1330,9 @@ extension ViewModel {
         // Task cancelled means we're working with old song data, so dont update Spotify ID with old song's ID
         
         // search for equivalent spotify song
-        if let spotifyResult = try await musicToSpotifyHelper() {
-            self.currentlyPlayingName = spotifyResult.SpotifyName
-            self.currentlyPlayingArtist = spotifyResult.SpotifyArtist
-            self.currentAlbumName = spotifyResult.SpotifyAlbum
-            self.currentlyPlaying = spotifyResult.SpotifyID
+        if let spotifyTrack = try await matchingSpotifyTrack() {
+            try Task.checkCancellation()
+            self.currentlyPlaying = spotifyTrack.id
         } else {
             if let alternativeID = appleMusicPlayer.alternativeID, alternativeID != "" {
                 try Task.checkCancellation()
@@ -1382,13 +1377,14 @@ extension ViewModel {
         return nil
     }
     
-    private func musicToSpotifyHelper() async throws -> AppleMusicHelper? {
+    private func matchingSpotifyTrack() async throws -> SpotifySearchTrack? {
         // Manually search song name, artist name
         guard let currentlyPlayingArtist, let currentlyPlayingName else {
             print("\(#function) currentlyPlayingName or currentlyPlayingArtist missing")
             return nil
         }
-        return try await spotifyLyricProvider.searchForTrackForAppleMusic(artist: currentlyPlayingArtist, track: currentlyPlayingName)
+        let found = try await spotifyLyricProvider.searchForTracks(artist: currentlyPlayingArtist, track: currentlyPlayingName)
+        return SpotifyTrackMatcher.matches(in: found, title: currentlyPlayingName, artist: currentlyPlayingArtist, durationMS: appleMusicPlayer.duration).first
     }
 }
 #endif

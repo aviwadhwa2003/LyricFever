@@ -200,116 +200,83 @@ class SpotifyLyricProvider: LyricProvider {
     }
     
     
-    func getDetailsFromSpotifyInternalSearchJSON(data: Data) -> AppleMusicHelper? {
-        do {
-            if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let dataDict = json["data"] as? [String: Any],
-               let searchV2 = dataDict["searchV2"] as? [String: Any],
-               let tracksV2 = searchV2["tracksV2"] as? [String: Any],
-               let items = tracksV2["items"] as? [[String: Any]],
-               let firstItem = items.first,
-               let item = firstItem["item"] as? [String: Any],
-               let dataObj = item["data"] as? [String: Any] {
-                
-                let trackName: String? = dataObj["name"] as? String
-                let trackID: String?  = dataObj["id"] as? String
-                
-                let album = dataObj["albumOfTrack"] as? [String: Any]
-                let albumName: String? = album?["name"] as? String
-                
-                let artistName: String?
-                if let artists = dataObj["artists"] as? [String: Any],
-                   let artistItems = artists["items"] as? [[String: Any]],
-                   let firstArtist = artistItems.first,
-                   let profile = firstArtist["profile"] as? [String: Any] {
-                    artistName = profile["name"] as? String
-                } else {
-                    artistName = nil
-                }
-                
-                if let trackID, let trackName, let albumName, let artistName {
-                    print("Apple Music Network Fetch: Internal Search Success")
-                    print("Track name: \(trackName)")
-                    print("Artist name: \(artistName)")
-                    print("Album name: \(albumName)")
-                    print("Track ID: \(trackID)")
-                    return AppleMusicHelper(SpotifyID: trackID, SpotifyName: trackName, SpotifyArtist: artistName, SpotifyAlbum: albumName)
-                }
-            }
-        } catch {
-            print("Error parsing JSON: \(error)")
+    func tracks(fromSearchJSON data: Data) -> [SpotifySearchTrack] {
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let dataDict = json["data"] as? [String: Any],
+              let searchV2 = dataDict["searchV2"] as? [String: Any],
+              let tracksV2 = searchV2["tracksV2"] as? [String: Any],
+              let items = tracksV2["items"] as? [[String: Any]] else {
+            print("Spotify Search: unexpected response \(String(decoding: data.prefix(300), as: UTF8.self))")
+            return []
         }
-        return nil
+        return items.compactMap { entry in
+            guard let item = entry["item"] as? [String: Any],
+                  let track = item["data"] as? [String: Any],
+                  let id = track["id"] as? String,
+                  let name = track["name"] as? String else {
+                return nil
+            }
+            let artistItems = (track["artists"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
+            return SpotifySearchTrack(
+                id: id,
+                name: name,
+                artists: artistItems.compactMap { ($0["profile"] as? [String: Any])?["name"] as? String },
+                albumName: (track["albumOfTrack"] as? [String: Any])?["name"] as? String ?? "",
+                durationMS: (track["duration"] as? [String: Any])?["totalMilliseconds"] as? Int
+            )
+        }
     }
     
     func search(trackName: String, artistName: String) async throws -> [SongResult] {
-        let appleMusicHelper = try await searchForTrackForAppleMusic(artist: artistName, track: trackName)
-        guard let appleMusicHelper else {
-            print("MassSearch: SpotifyLyricProvider, couldn't fetch ID for the searchTerm \(trackName) \(artistName)")
-            return []
+        let found = try await searchForTracks(artist: artistName, track: trackName)
+        let candidates = SpotifyTrackMatcher.matches(in: found, title: trackName, artist: artistName)
+        var results: [SongResult] = []
+        // Each candidate costs a lyrics request, so only try the best few
+        for candidate in candidates.prefix(3) {
+            let lyrics = try await fetchNetworkLyrics(trackName: candidate.name, trackID: candidate.id)
+            guard !lyrics.lyrics.isEmpty else {
+                continue
+            }
+            results.append(SongResult(lyricType: "Spotify", songName: candidate.name, albumName: candidate.albumName, artistName: candidate.artists.first ?? "", lyrics: lyrics.lyrics))
         }
-        let spotifyID = appleMusicHelper.SpotifyID
-        let lyrics = try await fetchNetworkLyrics(trackName: trackName, trackID: spotifyID)
-        if lyrics.lyrics == [] {
-            print("MassSearch: SpotifyLyricProvider, empty lyrics")
-            return []
-        } else {
-            let songResult = SongResult(lyricType: "Spotify", songName: appleMusicHelper.SpotifyName, albumName: appleMusicHelper.SpotifyAlbum, artistName: appleMusicHelper.SpotifyArtist, lyrics: lyrics.lyrics)
-            return [songResult]
-        }
+        return results
     }
     
-    #if os(macOS)
     @MainActor
-    func searchForTrackForAppleMusic(artist: String, track: String, album: String? = nil) async throws -> AppleMusicHelper? {
+    func searchForTracks(artist: String, track: String) async throws -> [SpotifySearchTrack] {
         try await generateAccessToken()
-        if let url = URL(string: "https://api-partner.spotify.com/pathfinder/v2/query") {
-            var request = URLRequest(url: url)
-            request.httpMethod = "POST"
-            request.addValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.addValue("WebPlayer", forHTTPHeaderField: "app-platform")
-            request.addValue("Bearer \(accessToken?.accessToken ?? "")", forHTTPHeaderField: "authorization")
-            let searchTerm: String
-            if let album {
-                searchTerm = "\(track) \(album) \(artist)"
-            } else {
-                searchTerm = "\(track) \(artist)"
-            }
-            let body: [String: Any] = [
-                "variables": [
-                    "searchTerm": searchTerm,
-                    "offset": 0,
-                    "limit": 1,
-                    "numberOfTopResults": 1,
-                    "includeAudiobooks": false,
-                    "includeArtistHasConcertsField": false,
-                    "includePreReleases": false,
-                    "includeLocalConcertsField": false,
-                    "includeAuthors": false
-                ],
-                "operationName": "searchDesktop",
-                "extensions": [
-                    "persistedQuery": [
-                        "version": 1,
-                        "sha256Hash": "d9f785900f0710b31c07818d617f4f7600c1e21217e80f5b043d1e78d74e6026"
-                    ]
+        guard let url = URL(string: "https://api-partner.spotify.com/pathfinder/v2/query") else {
+            return []
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.addValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.addValue("WebPlayer", forHTTPHeaderField: "app-platform")
+        request.addValue("Bearer \(accessToken?.accessToken ?? "")", forHTTPHeaderField: "authorization")
+        let body: [String: Any] = [
+            "variables": [
+                // "(feat. X)" and similar suffixes only add noise to the query
+                "searchTerm": ([SpotifyTrackMatcher.baseTitle(track), artist] + SpotifyTrackMatcher.featured(in: track)).joined(separator: " "),
+                "offset": 0,
+                "limit": 10,
+                "numberOfTopResults": 5,
+                "includeAudiobooks": false,
+                "includeArtistHasConcertsField": false,
+                "includePreReleases": false,
+                "includeLocalConcertsField": false,
+                "includeAuthors": false
+            ],
+            "operationName": "searchDesktop",
+            "extensions": [
+                "persistedQuery": [
+                    "version": 1,
+                    "sha256Hash": "d9f785900f0710b31c07818d617f4f7600c1e21217e80f5b043d1e78d74e6026"
                 ]
             ]
-            request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [])
-            try Task.checkCancellation()
-            let searchData = try await fakeSpotifyUserAgentSession.data(for: request)
-            return getDetailsFromSpotifyInternalSearchJSON(data: searchData.0)
-//            if let searchData = try await fakeSpotifyUserAgentSession.data(for: request), !searchData.0.isEmpty, let searchResponse = try? JSONDecoder().decode(SpotifyResponse.self, from: searchData.0), let track = searchResponse.tracks.items.first, let firstArtistName = track.firstArtistName {
-//                print("Got ID with manual search")
-//                return AppleMusicHelper(SpotifyID: track.id, SpotifyName: track.name, SpotifyArtist: firstArtistName)
-//            } else {
-//                return nil
-//            }
-        } else {
-            print("\(#function) we expected url")
-            return nil
-        }
+        ]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [])
+        try Task.checkCancellation()
+        let searchData = try await fakeSpotifyUserAgentSession.data(for: request)
+        return tracks(fromSearchJSON: searchData.0)
     }
-    #endif
 }
-
