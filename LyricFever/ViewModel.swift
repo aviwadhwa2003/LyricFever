@@ -227,12 +227,34 @@ import MediaRemoteAdapter
     /// Whether the fullscreen window's Search popover is open. Held here so the menu bar's ⌘F can open it.
     var showFullscreenSearch = false
 
-    /// Moves the volume by `delta` (0...100), from the player's own volume so a change made in the player
-    /// isn't undone, and moves the slider with it.
+    /// When the volume was last set from here. A read from the player this soon after may predate it.
+    @ObservationIgnored var volumeSetDate = Date.distantPast
+
+    /// Sets the player's volume (clamped to 0...100) and moves the sliders with it.
+    func setVolume(to newVolume: Int) {
+        let volume = min(100, max(0, newVolume))
+        volumeSetDate = Date()
+        currentVolume = volume
+        // Telling a closed player would launch it.
+        guard currentPlayerInstance.isRunning else { return }
+        currentPlayerInstance.setVolume(to: Double(volume))
+    }
+
     func adjustVolume(by delta: Int) {
-        let newVolume = min(100, max(0, currentPlayerInstance.volume + delta))
-        currentPlayerInstance.setVolume(to: Double(newVolume))
-        currentVolume = newVolume
+        setVolume(to: currentVolume + delta)
+    }
+
+    /// Brings the sliders in line with the player's volume, which can change in the player itself or from
+    /// another device.
+    func syncVolume() async {
+        let player = currentPlayer
+        let started = Date()
+        guard let volume = await currentPlayerInstance.readVolume() else { return }
+        // Drop an answer from the other player, or one that a change made here has overtaken.
+        guard player == currentPlayer, started.timeIntervalSince(volumeSetDate) > 1 else { return }
+        // Spotify often reports one less than it was set to, which would nudge the slider after every change.
+        if player == .spotify, volume > 0, volume == currentVolume - 1 { return }
+        currentVolume = volume
     }
     var spotifyConnectDelay: Bool = false
     var airplayDelay: Bool = false
