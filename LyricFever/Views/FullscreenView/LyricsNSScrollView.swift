@@ -407,6 +407,29 @@ class LyricCellView: NSView {
     /// a translation leaves the lyric where it is and only moves what is below it.
     var anchorMidY: CGFloat { (primaryLabel.frame.maxY + cellPad) / 2 }
 
+    /// The top of the cell's last row of text (its translation or trailing aside if it has one, else
+    /// the lyric), in the cell's own coordinates. The portrait layout keeps only this row of the
+    /// previous lyric on screen: the height of a lyric isn't known (it wraps, and may carry a
+    /// translation), so it shows one line of it, whatever the lyric's size.
+    var lastRowTop: CGFloat {
+        let showAnnotation = !annotationLabel.isHidden && !annotationLabel.stringValue.isEmpty
+        let label: NSTextField
+        let font: NSFont
+        if showAnnotation, annotationPosition == .below { label = annotationLabel; font = annotationFont }
+        else if !translationLabel.isHidden, !translationLabel.stringValue.isEmpty { label = translationLabel; font = translationFont }
+        else { label = primaryLabel; font = primaryFont }
+        // Rows are as tall as the label draws them; the last one starts after the rest.
+        let row = Self.rowHeight(of: font)
+        let rows = max(1, Int((labelHeight(label.stringValue, font: font, width: label.frame.width) / row).rounded()))
+        return label.frame.minY + CGFloat(rows - 1) * row
+    }
+
+    static func rowHeight(of font: NSFont) -> CGFloat { labelHeight("Ag", font: font, width: 10_000) }
+
+    /// How far the lyric's own cell top sits below the top of the previous lyric's last row: that row
+    /// and the cell padding under it.
+    static func portraitRowLead(lastRowFont font: NSFont) -> CGFloat { cellPad + 2 + rowHeight(of: font) }
+
     func configure(primaryText: String, translationText: String?,
                    isCurrentLine: Bool, isLastLine: Bool, isPastLine: Bool,
                    blurRadius: CGFloat, animationDelay: Double = 0,
@@ -719,6 +742,13 @@ struct LyricsNSScrollView: NSViewRepresentable {
     private static let nextLineLeadMS: TimeInterval = 1000
     /// Size of the lyrics relative to the size they were designed at (1 = 51pt lines).
     var scale:                   CGFloat = 1
+    /// When set (the portrait layout), the pane is anchored from the top instead of the focused line's
+    /// middle sitting 38% down: the line before the focused one (dimmed and blurred like any other
+    /// line) is the first row, this many points below the pane's top, and the focused line follows it.
+    /// That keeps a fixed gap under the header however tall the window gets, and the outgoing line
+    /// stays in the pane instead of travelling out of it. With no room for both (a short window,
+    /// or a tall wrapped line) or no previous line, the focused line itself is anchored there.
+    var topAnchorOffset:         CGFloat? = nil
 
     // MARK: Coordinator
 
@@ -734,6 +764,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
         var prevChinese:           [String]     = []
         var prevTranslated:        [String]     = []
         var prevPadding:           CGFloat      = 0
+        var prevTopAnchor:         CGFloat?     = nil
         var prevScale:             CGFloat      = 1
         /// Set when lyrics change so only the first async fires the pre-position logic.
         var pendingPrePosition:    Bool         = false
@@ -823,6 +854,12 @@ struct LyricsNSScrollView: NSViewRepresentable {
         let c = context.coordinator
         c.scrollView   = scrollView
         c.documentView = documentView
+        // The font sizes are file-level state shared by every lyrics view, and updateNSView only applies a
+        // scale that differs from the coordinator's last one. A new view starting at the default of 1 would
+        // therefore never apply a scale of exactly 1 and keep the previous view's size (portrait layout ->
+        // full screen on a 1512pt-wide display), so apply this view's scale as it is created.
+        c.prevScale = scale
+        setLyricScale(scale)
 
         // [word-sync]
         c.wordDriver = LyricWordHighlightDriver(view: scrollView) { [weak c] in
@@ -985,6 +1022,13 @@ struct LyricsNSScrollView: NSViewRepresentable {
             scrollToCenter(coordinator: c, index: idx, animated: false)
         }
 
+        // The anchor moved (the portrait pane reaches further up once its place in the window is known):
+        // put the lines where they belong at once, not by gliding there.
+        let anchorChanged = topAnchorOffset != c.prevTopAnchor
+        let firstAnchor = c.prevTopAnchor == nil
+        c.prevTopAnchor = topAnchorOffset
+        if anchorChanged, !firstAnchor, primary == nil, !lyrics.isEmpty { c.pendingPrePosition = true }
+
         // Scroll after layout has settled.
         let targetIndex = scrollIndex(primary: primary, focused: c.lastFocusedIndices)
         DispatchQueue.main.async { [c] in
@@ -996,7 +1040,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 // (LyricFever was opened mid-song), jump straight to the line: animating from the
                 // top would cascade every line up the screen.
                 let jumpsFar = lyricsChanged || (indexBecameValid && idx > 1)
-                self.scrollToCenter(coordinator: c, index: idx, animated: !jumpsFar)
+                self.scrollToCenter(coordinator: c, index: idx, animated: !jumpsFar && !(anchorChanged && !firstAnchor))
             } else if c.pendingPrePosition, !self.lyrics.isEmpty {
                 // New song loaded, no lyric active yet.
                 // Consume the flag immediately so only THIS async fires the pre-position.
@@ -1029,10 +1073,11 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 // Anchored by the lyric itself, so the translation under it doesn't count.
                 let firstH   = rowHeight(primary: firstMain, translation: nil,
                                          annotation: firstAnnotationAbove ? firstAnnotation : nil, cellWidth: docW)
-                let cellMidY = dv.topPadding + firstH / 2
                 let visH     = sv.contentView.bounds.height
-                let anchor   = (visH - 150) / 2
-                let targetY  = max(0, cellMidY - anchor)
+                let cellAnchorY = topAnchorOffset == nil ? dv.topPadding + firstH / 2
+                                                         : dv.topPadding - LyricCellView.portraitRowLead(lastRowFont: primaryFont)
+                let anchor   = topAnchorOffset ?? (visH - 150) / 2
+                let targetY  = max(0, cellAnchorY - anchor)
                 sv.contentView.scroll(to: NSPoint(x: 0, y: targetY))
                 sv.reflectScrolledClipView(sv.contentView)
             }
@@ -1141,14 +1186,18 @@ struct LyricsNSScrollView: NSViewRepresentable {
             }
 
             let isCurrentLine = focused.contains(i)
-            let isPastLine = (focusIndex.map { i < $0 } ?? false) && !isCurrentLine
+            // The portrait layout keeps the line just before the focused one on screen as its first row,
+            // dimmed and blurred like any other unfocused line, instead of letting it vanish.
+            let isPreviousRow = topAnchorOffset != nil && focusIndex.map { i == $0 - 1 } == true
+            let isPastLine = (focusIndex.map { i < $0 } ?? false) && !isCurrentLine && !isPreviousRow
             // An extra focused (still-finishing) line reads as fully in-focus like the primary
             // one -- zero distance, same as the primary gets -- not partway dimmed/blurred.
             let distance   = isCurrentLine ? 0 : (focusIndex.map { abs(i - $0) } ?? 0)
             // Before the first line (the song has only just started) the blur ramp starts from just
             // above line 0, as if a line before it were current, so line 0 is one step away. That
             // way nothing jumps when line 0 becomes current.
-            let blurDistance = isCurrentLine ? 0 : abs(i - (focusIndex ?? -1))
+            // The previous row is blurred like a line three away: well past the next lyric's blur.
+            let blurDistance = isCurrentLine ? 0 : (isPreviousRow ? 3 : abs(i - (focusIndex ?? -1)))
             let animDelay  = isPastLine ? 0 : min(Double(distance) * 0.05, 0.3)
 
             view.configure(
@@ -1178,9 +1227,20 @@ struct LyricsNSScrollView: NSViewRepresentable {
 
         dv.layoutSubtreeIfNeeded()
 
-        let cell  = dv.lyricViews[index]
-        let cellY = cell.frame.minY + cell.anchorMidY   // document-view coordinates (flipped, top-down)
         let visH  = sv.contentView.bounds.height
+        // Document-view coordinates (flipped, top-down): the line's middle, or in portrait the top of the
+        // previous lyric's last row, which is what sits at the very top of the pane.
+        let cellY: CGFloat
+        if topAnchorOffset == nil {
+            let cell = dv.lyricViews[index]
+            cellY = cell.frame.minY + cell.anchorMidY
+        } else if index >= 1 {
+            let previous = dv.lyricViews[index - 1]
+            cellY = previous.frame.minY + previous.lastRowTop
+        } else {
+            // Nothing before the first line: leave the room one row would take.
+            cellY = dv.lyricViews[index].frame.minY - LyricCellView.portraitRowLead(lastRowFont: primaryFont)
+        }
         let docH  = dv.frame.height
 
         // Anchor the focused lyric at the vertical centre of the album art on the left panel.
@@ -1190,7 +1250,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
         // albumArtCentreY = (screenH − 654) / 2 + 275 = (screenH − 104) / 2
         // Since the lyrics scroll view now fills the full panel, visH ≈ screenH, so:
         // Apple Music fullscreen keeps the active line ~38% down from the top of the pane (measured).
-        let anchor = visH * 0.38
+        let anchor = topAnchorOffset ?? visH * 0.38
 
         let rawY  = cellY - anchor
         let targetY = max(0, min(rawY, max(0, docH - visH)))
@@ -1204,8 +1264,10 @@ struct LyricsNSScrollView: NSViewRepresentable {
             sv.reflectScrolledClipView(sv.contentView)
 
             // Only stagger if there's meaningful movement, and not for a jump of more than a screen
-            // (scrubbing, skipping far, opening mid-song): the lines would fly across the pane.
-            guard abs(scrollDelta) > 1, abs(scrollDelta) <= visH else { return }
+            // (scrubbing, skipping far, opening mid-song): the lines would fly across the pane. A "screen"
+            // is at least 700pt: in a short pane a single wrapped line can be taller than the pane, and
+            // stepping to the next line is then a normal move, not a jump.
+            guard abs(scrollDelta) > 1, abs(scrollDelta) <= max(visH, 700) else { return }
 
             let staggerDelay = 0.04                    // measured ~0.04s per line, lines below start later
 
