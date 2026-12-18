@@ -482,6 +482,10 @@ struct FullscreenView: View {
                 }
             }
             .animation(Self.lyricsToggleAnimation, value: viewmodel.canDisplayLyrics)
+            // The shrink that goes with the lyrics' blur and fade.
+            .onChange(of: viewmodel.showLyrics) { _, shows in
+                NonScrollableScrollView.current?.recede(hiding: !shows)
+            }
         }
         .overlay(alignment: .topTrailing) {
             // Vertically centred on the window's traffic lights. The rest of the content stays
