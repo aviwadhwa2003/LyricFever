@@ -628,7 +628,10 @@ struct MenubarWindowView: View {
     var volumeBinding: Binding<Double> {
         Binding(
             get: { Double(viewmodel.currentVolume) },
-            set: { viewmodel.setVolume(to: Int($0)) }
+            set: { newValue in
+                viewmodel.currentPlayerInstance.setVolume(to: newValue)
+                viewmodel.currentVolume = Int(newValue)
+            }
         )
     }
     
@@ -711,7 +714,9 @@ struct MenubarWindowView: View {
             showingNetworkErrorDetails = false
         }
         .onAppear {
-            Task { await viewmodel.syncVolume() }
+            if !viewmodel.isStopped {
+                viewmodel.currentVolume = viewmodel.currentPlayerInstance.volume
+            }
         }
         .task {
             let languages = await Task.detached {
