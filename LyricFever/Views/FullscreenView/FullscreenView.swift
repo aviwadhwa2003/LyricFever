@@ -616,6 +616,10 @@ struct FullscreenView: View {
                     }
                 }
                 .animation(Self.lyricsToggleAnimation, value: viewmodel.canDisplayLyrics)
+                // The shrink that goes with the lyrics' blur and fade.
+                .onChange(of: viewmodel.showLyrics) { _, shows in
+                    NonScrollableScrollView.current?.recede(hiding: !shows)
+                }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
