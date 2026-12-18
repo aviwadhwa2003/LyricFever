@@ -70,6 +70,31 @@ struct MenubarWindowView: View {
         }
     }
 
+    // Overflow menu beside the song title/artist for per-song actions
+    @ViewBuilder
+    var songOptionsMenu: some View {
+        @Bindable var viewmodel = viewmodel
+        Menu {
+            Button("Mark Song as Instrumental") {
+                viewmodel.markCurrentSongInstrumental()
+            }
+            .disabled(viewmodel.currentlyPlaying == nil)
+            Toggle("Mark Album as Instrumental", isOn: Binding(
+                get: { viewmodel.isCurrentAlbumInstrumental },
+                set: { viewmodel.setCurrentAlbumInstrumental($0) }
+            ))
+            .disabled(viewmodel.currentAlbumInstrumentalKey == nil)
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .environment(\.colorScheme, .dark)
+        .menuIndicator(.hidden)
+        .tint(viewmodel.currentBackground ?? .accentColor)
+        .frame(width: 30)
+        .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
+        .help("Song options")
+    }
+
     // Toggles the network error details panel (see networkErrorDetailsPanel) open/closed.
     // Styled the same way as the play/pause button (accessoryBar style, dark color scheme) so
     // it reads as a subdued, transparent menu-bar-style control rather than a loud warning.
@@ -154,6 +179,7 @@ struct MenubarWindowView: View {
                     songDetails
                     Spacer()
                     networkErrorToggleButton
+                    songOptionsMenu
 //                    LikeButton()
 //                        .task(id: viewmodel.currentlyPlaying) {
 //                            guard let currentlyPlaying = viewmodel.currentlyPlaying else {
