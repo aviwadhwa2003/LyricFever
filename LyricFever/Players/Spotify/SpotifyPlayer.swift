@@ -67,8 +67,17 @@ class SpotifyPlayer: @MainActor Player {
         }
     }
     
-    var volume: Int {
-        spotifyScript?.soundVolume ?? 0
+    @MainActor func readVolume() async -> Int? {
+        // Asking a closed player would launch it.
+        guard isRunning else { return nil }
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async { [spotifyScript] in
+                var volume = spotifyScript?.soundVolume
+                // Without Automation permission every answer is zero, which isn't a volume.
+                if volume == 0, spotifyScript?.playerState?.rawValue == 0 { volume = nil }
+                continuation.resume(returning: volume)
+            }
+        }
     }
     
     func setVolume(to newVolume: Double) {
