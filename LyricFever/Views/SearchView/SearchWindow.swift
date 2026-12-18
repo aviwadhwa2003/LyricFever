@@ -7,16 +7,46 @@
 
 import SwiftUI
 
+/// What a Search window shows: the fields, the results and the selection. It is a class so it can
+/// outlive the view: the fullscreen toolbar's popover is rebuilt every time it opens, and holds one of
+/// these so closing and reopening it doesn't throw the results away. The search runs against this
+/// object, not the view, so one that is still running when the popover closes carries on.
+@Observable @MainActor
+final class SearchSession {
+    var trackName = ""
+    var artistName = ""
+    var currentProvider = ""
+    var searchResults: [SongResult] = []
+    var isFetching = false
+    var selectedLyric: UUID? = nil
+    var lyricsAreApplied = false
+    var searchTask: Task<Void, Never>? = nil
+    /// Whether a search has been started for `searchedTrackID`.
+    var hasSearched = false
+    /// The song the results belong to.
+    var searchedTrackID: String? = nil
+}
+
 struct SearchWindow: View {
     @Environment(ViewModel.self) var viewmodel
-    @State var trackName: String = ""
-    @State var currentProvider: String = ""
-    @State var artistName: String = ""
-    @State private var searchResults: [SongResult] = []
-    @State var isFetching = false
-    @State private var selectedLyric: UUID? = nil
-    @State private var lyricsAreApplied: Bool = false
-    @State private var searchTask: Task<Void, Never>? = nil
+    /// Shown in a popover (the fullscreen toolbar) instead of its own window. The layout was drawn for
+    /// an opaque window background, so a popover gives it one, and keeps the preview bar inside the
+    /// popover instead of running it out to the (rounded, inset) popover edges.
+    var isPopover = false
+    /// Passed by the popover so its results survive it closing. The standalone window doesn't pass
+    /// one and starts fresh each time it opens, as before.
+    var sharedSession: SearchSession? = nil
+    @State private var ownSession = SearchSession()
+    private var session: SearchSession { sharedSession ?? ownSession }
+
+    private var trackName: String { get { session.trackName } nonmutating set { session.trackName = newValue } }
+    private var artistName: String { get { session.artistName } nonmutating set { session.artistName = newValue } }
+    private var currentProvider: String { get { session.currentProvider } nonmutating set { session.currentProvider = newValue } }
+    private var searchResults: [SongResult] { get { session.searchResults } nonmutating set { session.searchResults = newValue } }
+    private var isFetching: Bool { get { session.isFetching } nonmutating set { session.isFetching = newValue } }
+    private var selectedLyric: UUID? { get { session.selectedLyric } nonmutating set { session.selectedLyric = newValue } }
+    private var lyricsAreApplied: Bool { get { session.lyricsAreApplied } nonmutating set { session.lyricsAreApplied = newValue } }
+    private var searchTask: Task<Void, Never>? { get { session.searchTask } nonmutating set { session.searchTask = newValue } }
     
     private let overlayHeight: CGFloat = 250
     
@@ -24,10 +54,10 @@ struct SearchWindow: View {
     var searchControlsView: some View {
         HStack {
             Text("Song Name")
-            TextField("", text: $trackName)
+            TextField("", text: Bindable(session).trackName)
                 .padding(.trailing, 30)
             Text("Artist Name:")
-            TextField("", text: $artistName)
+            TextField("", text: Bindable(session).artistName)
                 .padding(.trailing, 30)
             Button {
                 searchResults = []
@@ -51,7 +81,7 @@ struct SearchWindow: View {
     
     @ViewBuilder
     var searchResultsView: some View {
-        SearchResultsNSTableView(results: searchResults, selectedID: $selectedLyric)
+        SearchResultsNSTableView(results: searchResults, selectedID: Bindable(session).selectedLyric)
     }
     
     @ViewBuilder
@@ -136,6 +166,8 @@ struct SearchWindow: View {
         isFetching = true
         defer { isFetching = false }
         searchResults = []
+        session.hasSearched = true
+        session.searchedTrackID = viewmodel.currentlyPlaying
         for lyricProvider in viewmodel.allNetworkLyricProvidersForSearch {
             if Task.isCancelled { return }
             currentProvider = lyricProvider.providerName
@@ -155,13 +187,29 @@ struct SearchWindow: View {
             .onExitCommand {
                 selectedLyric = nil
             }
+            .background {
+                // A popover is translucent and tints with whatever is behind it (here the coloured
+                // artwork backdrop); the black lyric preview and the opaque results table would sit on
+                // that as mismatched slabs. Give the content the same solid background a window has.
+                if isPopover {
+                    Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
+                }
+            }
             .overlay(
                 VStack {
-                    selectedLyricView.ignoresSafeArea()
+                    if isPopover {
+                        selectedLyricView
+                    } else {
+                        selectedLyricView.ignoresSafeArea()
+                    }
                 }
                     .animation(.snappy(duration: 0.2), value: selectedLyric)
                 , alignment: .bottom)
             .onAppear {
+                // Reopened for the same song (the popover keeps its session): keep the fields, the
+                // results and the selection instead of searching again.
+                if session.hasSearched, session.searchedTrackID == viewmodel.currentlyPlaying { return }
+                lyricsAreApplied = false
                 trackName = viewmodel.currentlyPlayingName ?? ""
                 artistName = viewmodel.currentlyPlayingArtist ?? ""
                 // start initial search, canceling any potential concurrent search task
@@ -186,6 +234,7 @@ struct SearchWindow: View {
                 isFetching = false
                 searchResults = []
                 lyricsAreApplied = false
+                session.hasSearched = false
             }
             .onChange(of: viewmodel.currentlyPlayingName) { oldName, newName in
                 if let newName {
