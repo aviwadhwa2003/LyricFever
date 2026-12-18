@@ -16,7 +16,6 @@ struct FullscreenView: View {
 
     // Button State
     @State var currentHover = HoverOptions.none
-    @Environment(\.appearsActive) var appearsActive
     /// The Search popover's fields and results, kept here so they survive the popover closing.
     @State var searchSession = SearchSession()
     @State var volumeBeforeMute = 50
@@ -191,34 +190,13 @@ struct FullscreenView: View {
         }
     }
 
-    /// The translation menu's icon: a spinner while lyrics are being translated, the selected look while an
-    /// option is on.
-    @ViewBuilder var translationLabel: some View {
-        if viewmodel.userDefaultStorage.translate && viewmodel.isFetchingTranslation {
-            ProgressView()
-                .controlSize(.small)
-                .frame(width: 31)
-        } else if translationOptionActive {
-            Image(nsImage: Self.selectedToolbarImage("translate", windowActive: appearsActive))
-                .accessibilityLabel("Translation, on")
-        } else {
-            Label("Translation", systemImage: "translate")
-        }
-    }
-
-    /// A toolbar menu can't be given a toggle's selected look, so this draws it: a white symbol on an
-    /// accent-coloured disc, grey while the window is in the background.
-    static func selectedToolbarImage(_ symbol: String, windowActive: Bool) -> NSImage {
-        NSImage(size: NSSize(width: 31, height: 28), flipped: false) { rect in
-            (windowActive ? NSColor.controlAccentColor : NSColor.tertiaryLabelColor).setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 14, yRadius: 14).fill()
-            let configuration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-                .applying(.init(paletteColors: [.white]))
-            if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) {
-                image.draw(at: NSPoint(x: rect.midX - image.size.width / 2, y: rect.midY - image.size.height / 2),
-                           from: .zero, operation: .sourceOver, fraction: 1)
-            }
-            return true
+    /// Opens the translation options as a menu under the pointer.
+    func showTranslationMenu() {
+        // After the toggle's own click has finished; popUp doesn't return until the menu closes.
+        DispatchQueue.main.async {
+            let menu = NSHostingMenu(rootView: TranslationOptionsContent(supportedLanguages: supportedLanguages)
+                .environment(viewmodel))
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
         }
     }
 
@@ -250,12 +228,19 @@ struct FullscreenView: View {
                 Label("Lyrics", systemImage: "music.note.list")
             }
             .help(viewmodel.showLyrics ? "Hide lyrics (⌘H)" : "Show lyrics (⌘H)")
-            Menu {
-                TranslationOptionsContent(supportedLanguages: supportedLanguages)
-            } label: {
-                translationLabel
+            // A toggle, not a menu, so it gets the system's selected and hover looks. Clicking it opens the
+            // options instead of flipping it; it stays selected while any option is on.
+            Toggle(isOn: Binding(get: { translationOptionActive }, set: { _ in showTranslationMenu() })) {
+                // Stacked, not swapped: a bare spinner would split the item out of its group.
+                let translating = viewmodel.userDefaultStorage.translate && viewmodel.isFetchingTranslation
+                ZStack {
+                    Image(systemName: "translate").opacity(translating ? 0 : 1)
+                    if translating {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .accessibilityLabel("Translation")
             }
-            .menuIndicator(.hidden)
             .help("Translation settings")
             Button {
                 viewmodel.showFullscreenSearch = true

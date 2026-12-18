@@ -52,6 +52,17 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
                     self.ensureFullScreenCapable(window)
                 }
             })
+            // In full screen AppKit moves the toolbar into a window of its own, with an opaque backing that
+            // toolbarBackgroundVisibility doesn't reach. There's no API for it, so hide that view; if AppKit
+            // renames either class, the black bar simply comes back.
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: .main) { notification in
+                MainActor.assumeIsolated {
+                    guard let toolbarWindow = notification.object as? NSWindow,
+                          toolbarWindow.className == "NSToolbarFullScreenWindow",
+                          let frameView = toolbarWindow.contentView?.superview else { return }
+                    Self.hideToolbarBacking(in: frameView)
+                }
+            })
             observers += [NSWindow.didBecomeKeyNotification, NSWindow.didResizeNotification]
                 .map { name in
                     NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
@@ -71,6 +82,14 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
             DispatchQueue.main.async { [weak self, weak window] in
                 guard let self, let window else { return }
                 self.measureControls(in: window)
+            }
+        }
+
+        private static func hideToolbarBacking(in view: NSView) {
+            if view.className == "NSTitlebarBackgroundView" {
+                view.isHidden = true
+            } else {
+                view.subviews.forEach(hideToolbarBacking)
             }
         }
 
