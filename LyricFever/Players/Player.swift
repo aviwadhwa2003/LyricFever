@@ -25,7 +25,8 @@ protocol Player {
     var isRunning: Bool { get }
     
     // additional menubar functions
-    var volume: Int { get }
+    /// The player's own volume (0...100), read off the main thread. `nil` if it can't be read.
+    @MainActor func readVolume() async -> Int?
     
     // fullscreen functions
     func setVolume(to newVolume: Double)

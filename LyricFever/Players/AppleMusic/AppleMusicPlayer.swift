@@ -65,8 +65,17 @@ class AppleMusicPlayer: Player {
         }
     }
     
-    var volume: Int {
-        appleMusicScript?.soundVolume ?? 0
+    @MainActor func readVolume() async -> Int? {
+        // Asking a closed player would launch it.
+        guard isRunning else { return nil }
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async { [appleMusicScript] in
+                var volume = appleMusicScript?.soundVolume
+                // Without Automation permission every answer is zero, which isn't a volume.
+                if volume == 0, appleMusicScript?.playerState?.rawValue == 0 { volume = nil }
+                continuation.resume(returning: volume)
+            }
+        }
     }
     
     func setVolume(to newVolume: Double) {
