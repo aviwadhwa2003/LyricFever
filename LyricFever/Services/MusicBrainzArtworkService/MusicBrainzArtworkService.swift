@@ -25,8 +25,9 @@ class MusicBrainzArtworkService {
     }
 
     static func findMbid(albumName: String, artistName: String) async -> String? {
-//        https://musicbrainz.org/ws/2/release/?query=artist:charli%20xcx%20AND%20album:super%20ultra&fmt=json
-        let query = "artist:\(artistName) AND album:\(albumName)"
+//        https://musicbrainz.org/ws/2/release/?query=artist:"charli%20xcx"%20AND%20release:"super%20ultra"&fmt=json
+        // Quoted, so every word of a name belongs to its field.
+        let query = "artist:\(quoted(artistName)) AND release:\(quoted(albumName))"
         // Strict encoding: "&", "+" and "#" in a name must not end up splitting or changing the query
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
         guard let encodedQuery = query.addingPercentEncoding(withAllowedCharacters: allowed),
@@ -53,6 +54,11 @@ class MusicBrainzArtworkService {
             print("\(#function) failed: \(error)")
             return nil
         }
+    }
+
+    /// `name` as a quoted phrase in MusicBrainz's (Lucene) query syntax.
+    private static func quoted(_ name: String) -> String {
+        "\"" + name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
     private static func isMatch(_ release: MusicBrainzReply.MusicBrainzRelease, albumName: String, artistName: String) -> Bool {
