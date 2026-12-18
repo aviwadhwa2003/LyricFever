@@ -190,6 +190,9 @@ struct FullscreenView: View {
         }
     }
 
+    /// Also how ToolbarPressMonitor finds the translation item.
+    static let translationToolTip = "Translation settings"
+
     /// Opens the translation options as a menu under the pointer.
     func showTranslationMenu() {
         // After the toggle's own click has finished; popUp doesn't return until the menu closes.
@@ -241,7 +244,7 @@ struct FullscreenView: View {
                 }
                 .accessibilityLabel("Translation")
             }
-            .help("Translation settings")
+            .help(Self.translationToolTip)
             Button {
                 viewmodel.showFullscreenSearch = true
             } label: {
@@ -558,6 +561,7 @@ struct FullscreenView: View {
         }
         #if os(macOS)
         .toolbar { windowToolbar }
+        .background(ToolbarPressMonitor(toolTip: Self.translationToolTip, onPress: showTranslationMenu))
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         // Stays put in full screen, rather than sliding in with the title bar.

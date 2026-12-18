@@ -87,7 +87,8 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
 
         private static func hideToolbarBacking(in view: NSView) {
             if view.className == "NSTitlebarBackgroundView" {
-                view.isHidden = true
+                // Alpha, not isHidden: AppKit un-hides the view partway into full screen, which flashed black.
+                view.alphaValue = 0
             } else {
                 view.subviews.forEach(hideToolbarBacking)
             }
@@ -101,6 +102,9 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
 
         private func apply(to window: NSWindow) {
             ensureFullScreenCapable(window)
+            // Cleared while the view is still in this window, so it is already clear when it moves to the
+            // full-screen toolbar window.
+            if let frameView = window.contentView?.superview { Self.hideToolbarBacking(in: frameView) }
             window.styleMask.formUnion([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
