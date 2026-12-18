@@ -173,6 +173,7 @@
       }
     },
     "%lld%%" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -261,6 +262,7 @@
       }
     },
     "Album Name" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -283,6 +285,7 @@
       }
     },
     "Animate on startup" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -372,6 +375,7 @@
       }
     },
     "Artist Name" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -460,6 +464,7 @@
       }
     },
     "Blur surrounding lyrics" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -485,6 +490,7 @@
 
     },
     "Change fullscreen settings here!" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -594,6 +600,9 @@
         }
       }
     },
+    "Controls" : {
+
+    },
     "Decrease volume by 5 (Down Arrow)" : {
       "localizations" : {
         "zh-Hans" : {
@@ -683,6 +692,7 @@
       }
     },
     "Display fullscreen options" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -968,7 +978,17 @@
         }
       }
     },
+    "Hide lyric fetch errors" : {
+
+    },
+    "Hide Lyric Fever" : {
+
+    },
+    "Hide Lyrics" : {
+
+    },
     "Hide lyrics (⌘ + H)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -990,7 +1010,11 @@
         }
       }
     },
+    "Hide lyrics (⌘H)" : {
+
+    },
     "Hide translations (⌘ + T)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -1013,6 +1037,7 @@
       }
     },
     "I download lyrics from Spotify (and use LRCLIB and NetEase as backups)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -1033,6 +1058,9 @@
           }
         }
       }
+    },
+    "I download lyrics from Spotify (and use LRCLIB, NetEase, Kugou, and QQMusic as backups)" : {
+
     },
     "Increase volume by 5 (Up Arrow)" : {
       "localizations" : {
@@ -1232,6 +1260,9 @@
         }
       }
     },
+    "Lyric fetch error — click for details" : {
+
+    },
     "Lyric Fever: Fullscreen" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1327,6 +1358,7 @@
       }
     },
     "Lyric Provider" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -1347,6 +1379,9 @@
           }
         }
       }
+    },
+    "Lyrics" : {
+
     },
     "Lyrics unavailable." : {
       "localizations" : {
@@ -1507,6 +1542,9 @@
         }
       }
     },
+    "Mute" : {
+
+    },
     "Next" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1528,6 +1566,12 @@
           }
         }
       }
+    },
+    "Next track" : {
+
+    },
+    "No lyrics available" : {
+
     },
     "No Translation ☹️" : {
       "localizations" : {
@@ -1819,6 +1863,7 @@
       }
     },
     "Pause animations (saves battery) (⌘ + A)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -2067,6 +2112,9 @@
         }
       }
     },
+    "Previous track" : {
+
+    },
     "Quit" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2221,6 +2269,15 @@
         }
       }
     },
+    "Search" : {
+
+    },
+    "Search for lyrics (⌘F)" : {
+
+    },
+    "Search for Lyrics…" : {
+
+    },
     "Searching for %@ by %@" : {
       "localizations" : {
         "en" : {
@@ -2338,6 +2395,7 @@
       }
     },
     "Share Spotify link" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -2359,7 +2417,11 @@
         }
       }
     },
+    "Show Lyrics" : {
+
+    },
     "Show lyrics (⌘ + H)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -2380,6 +2442,9 @@
           }
         }
       }
+    },
+    "Show lyrics (⌘H)" : {
+
     },
     "Show multilingual lyrics when translating in Karaoke window" : {
       "localizations" : {
@@ -2757,6 +2822,7 @@
       }
     },
     "Translate lyrics (⌘ + T)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -2843,6 +2909,9 @@
           }
         }
       }
+    },
+    "Translation" : {
+
     },
     "Translation Enabled" : {
       "localizations" : {
@@ -2953,6 +3022,9 @@
           }
         }
       }
+    },
+    "Translation settings" : {
+
     },
     "Translation Settings for All Songs" : {
       "localizations" : {
@@ -3087,6 +3159,7 @@
       }
     },
     "Unpause animations (uses battery) (⌘ + A)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -3174,6 +3247,12 @@
         }
       }
     },
+    "Volume Down" : {
+
+    },
+    "Volume Up" : {
+
+    },
     "Welcome to Lyric Fever! 🎉" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3195,6 +3274,9 @@
           }
         }
       }
+    },
+    "Word synced ✨" : {
+
     },
     "WRONG SP DC COOKIE TRY AGAIN ⚠️" : {
       "localizations" : {

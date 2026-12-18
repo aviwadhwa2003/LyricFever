@@ -16,11 +16,11 @@ struct FullscreenView: View {
 
     // Button State
     @State var currentHover = HoverOptions.none
+    @Environment(\.appearsActive) var appearsActive
     /// The Search popover's fields and results, kept here so they survive the popover closing.
     @State var searchSession = SearchSession()
     @State var volumeBeforeMute = 50
     /// The window's width, so the toolbar can shrink its volume slider in a narrow window.
-    @State var windowWidth: CGFloat = 1000
     @State var supportedLanguages: [Locale.Language] = []
 
     enum HoverOptions {
@@ -191,10 +191,35 @@ struct FullscreenView: View {
         }
     }
 
-    /// The volume slider is 120pt, but gives way in a narrow window so the toolbar never runs into the
-    /// window controls: the rest of the toolbar and the controls need about 385pt.
-    var volumeSliderWidth: CGFloat {
-        min(120, max(36, windowWidth - 385))
+    /// The translation menu's icon: a spinner while lyrics are being translated, the selected look while an
+    /// option is on.
+    @ViewBuilder var translationLabel: some View {
+        if viewmodel.userDefaultStorage.translate && viewmodel.isFetchingTranslation {
+            ProgressView()
+                .controlSize(.small)
+                .frame(width: 31)
+        } else if translationOptionActive {
+            Image(nsImage: Self.selectedToolbarImage("translate", windowActive: appearsActive))
+                .accessibilityLabel("Translation, on")
+        } else {
+            Label("Translation", systemImage: "translate")
+        }
+    }
+
+    /// A toolbar menu can't be given a toggle's selected look, so this draws it: a white symbol on an
+    /// accent-coloured disc, grey while the window is in the background.
+    static func selectedToolbarImage(_ symbol: String, windowActive: Bool) -> NSImage {
+        NSImage(size: NSSize(width: 31, height: 28), flipped: false) { rect in
+            (windowActive ? NSColor.controlAccentColor : NSColor.tertiaryLabelColor).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 14, yRadius: 14).fill()
+            let configuration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+                .applying(.init(paletteColors: [.white]))
+            if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) {
+                image.draw(at: NSPoint(x: rect.midX - image.size.width / 2, y: rect.midY - image.size.height / 2),
+                           from: .zero, operation: .sourceOver, fraction: 1)
+            }
+            return true
+        }
     }
 
     /// The controls, in the window's own toolbar, so their glass, shapes and selected look are the system's.
@@ -209,12 +234,13 @@ struct FullscreenView: View {
             } label: {
                 Image(systemName: viewmodel.currentVolume == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: Double(viewmodel.currentVolume)/100)
                     .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 26)
             }
             .help("Mute")
             Slider(value: volumeBinding, in: 0...100) { Text("Volume") }
                 .labelsHidden()
                 .tint(.secondary)
-                .frame(width: volumeSliderWidth)
+                .frame(width: 100)
         }
         if #available(macOS 26.0, *) {
             ToolbarSpacer(.fixed, placement: .primaryAction)
@@ -227,9 +253,7 @@ struct FullscreenView: View {
             Menu {
                 TranslationOptionsContent(supportedLanguages: supportedLanguages)
             } label: {
-                // A toolbar menu can't have a toggle's selected disc, so its icon takes the accent colour.
-                Label("Translation", systemImage: "translate")
-                    .foregroundStyle(translationOptionActive ? Color.accentColor : Color.primary)
+                translationLabel
             }
             .menuIndicator(.hidden)
             .help("Translation settings")
@@ -547,13 +571,12 @@ struct FullscreenView: View {
                 }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         #if os(macOS)
         .toolbar { windowToolbar }
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        // In full screen the toolbar slides away with the menu bar until the pointer asks for it.
-        .windowToolbarFullScreenVisibility(.onHover)
+        // Stays put in full screen, rather than sliding in with the title bar.
+        .windowToolbarFullScreenVisibility(.visible)
         .focusedSceneValue(\.fullscreenControls, FullscreenControls(
             showLyrics: viewmodel.showLyrics,
             canSearch: viewmodel.userDefaultStorage.hasOnboarded,
