@@ -125,14 +125,15 @@ import MediaRemoteAdapter
         #endif
     }
     
-    // Both Spotify and Apple Music toggle playback via a ScriptingBridge AppleScript call,
-    // a blocking round trip to the other app. The real `isPlaying` only updates once that
-    // app posts its own "player state changed" notification back to us, which made the
-    // pause button visibly lag behind the click. Flip the flag optimistically here so the
-    // icon updates instantly; the real notification (appleMusicPlaybackDidChange /
-    // spotifyPlaybackDidChange) corrects it moments later if the toggle didn't go through.
+    // Spotify toggles playback via a ScriptingBridge call, a blocking round trip to the other app.
+    // The real `isPlaying` only updates once Spotify posts its own "player state changed"
+    // notification back to us, which made the pause button visibly lag behind the click. Flip the
+    // flag optimistically here so the icon updates instantly; the real notification
+    // (spotifyPlaybackDidChange) corrects it moments later if the toggle didn't go through.
     func togglePlayback() {
-        isPlaying.toggle()
+        if currentPlayer == .spotify {
+            isPlaying.toggle()
+        }
         currentPlayerInstance.togglePlayback()
     }
 
@@ -696,7 +697,6 @@ import MediaRemoteAdapter
             isPlaying = false
             // manually cancels the lyric-updater task bc media is paused
         }
-        reanchorCurrentTimeFromPlayer()
         let currentlyPlayingName = (notification.userInfo?["Name"] as? String)
         guard let currentlyPlayingName else {
             self.currentlyPlayingName = nil
