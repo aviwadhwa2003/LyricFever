@@ -93,6 +93,7 @@ Then put your own key in it (or leave the placeholder; analytics just won't go a
 - fatbobman for ObservableDefaults
 - LyricsX/ddddxxx for their ChineseConversion class (SwiftlyOpenCC)
 - sindresorhus for KeyboardShortcuts
+- [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) by [Jonas van den Berg](https://github.com/ungive) (BSD-3-Clause), used to read what Apple Music is playing. Lyric Fever uses the [fork by MxIris](https://github.com/MxIris-LyricsX-Project/mediaremote-adapter), based on [ejbills' Swift package](https://github.com/ejbills/mediaremote-adapter)
 - [f728743](https://github.com/f728743) for the mesh gradient view.
 - [jayasme](https://github.com/jayasme/) for the [LRC Lyric Parser](https://github.com/jayasme/SpotlightLyrics) I used as a base
 - MusicBrainz & the CoverArtArchive projects for their MBID and Cover Art APIs (used for non-spotify / local files)
