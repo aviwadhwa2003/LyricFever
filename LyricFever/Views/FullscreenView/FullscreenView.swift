@@ -9,35 +9,28 @@ import SwiftUI
 import SDWebImage
 import ColorKit
 import Combine
-import TipKit
+import Translation
 
 struct FullscreenView: View {
     @Environment(ViewModel.self) var viewmodel
 
-    // View
-    @State var gradient = [Color(red: 33/255, green: 69/255, blue: 152/255),Color(red: 218/255, green: 62/255, blue: 136/255)]
-
-    // Fullscreen options
-    @State var animate = true
-
     // Button State
     @State var currentHover = HoverOptions.none
-    @State var timer = Timer
-            .publish(every: BackgroundView.animationDuration, on: .main, in: .common)
-            .autoconnect()
-    @State var points: ColorSpots = .init()
-    @State var showSettingsPopover = false
+    /// The Search popover's fields and results, kept here so they survive the popover closing.
+    @State var searchSession = SearchSession()
+    @State var volumeBeforeMute = 50
+    @State var supportedLanguages: [Locale.Language] = []
 
     enum HoverOptions {
         case playpause
         case showlyrics
-        case pauseanimation
         case volumelow
         case volumehigh
+        case rewind
+        case forward
         case translate
         case none
-        case settings
-        case sharing
+        case search
     }
 
     @ViewBuilder
@@ -54,126 +47,260 @@ struct FullscreenView: View {
         #endif
     }
 
-    @ViewBuilder func FullscreenButtons() -> some View {
-        #if os(macOS)
-        let highlightTip = NewSettings()
-        #endif
-        HStack(alignment: .center, spacing: 6) {
-            fullscreenButton(systemName: "speaker.minus", hoverType: .volumelow, keyEquivalent: .downArrow) {
-                viewmodel.currentPlayerInstance.decreaseVolume()
+    /// Album art edge at scale 1 (the layout was designed at this size). The same with or without
+    /// lyrics: hiding them only glides the art and controls to the middle, as Apple Music does,
+    /// instead of also growing them.
+    var artworkSide: CGFloat { 550 }
+
+    /// Height of the title, progress bar, controls and hint under the art, at scale 1.
+    static let belowArtHeight: CGFloat = 215
+
+    /// How much of a shrink the title, artist line, times and transport buttons follow. They stay
+    /// readable: at 0 they would never shrink, at 1 they would shrink as fast as the art and lyrics.
+    static let controlShrink: CGFloat = 0.3
+
+    /// Scale for the text and buttons under the art, given the layout scale: they grow with it,
+    /// but shrink only a fraction as fast.
+    func controlScale(for scale: CGFloat) -> CGFloat {
+        scale >= 1 ? scale : 1 - Self.controlShrink * (1 - scale)
+    }
+
+    /// The most the layout scale can be from the window's width alone.
+    private func widthScale(in size: CGSize) -> CGFloat {
+        return size.width / 2 / (artworkSide + 206)
+    }
+
+    /// Rounded to steps so a live resize doesn't re-lay-out the lyrics every pixel.
+    private func quantised(_ raw: CGFloat) -> CGFloat {
+        min(max((raw * 40).rounded() / 40, 0.3), 2.0)
+    }
+
+    /// How much to scale the album art for a window of this size; the text and buttons under it
+    /// follow `controlScale`. 1 is the size the layout was designed at (a 1512x982 screen). The
+    /// art has to fit the window, so it follows the smaller of the width and height limits.
+    func layoutScale(in size: CGSize) -> CGFloat {
+        // Height = art + margins (scale with the layout) + the controls block (scales with controlScale).
+        let k = Self.controlShrink
+        let atOrAboveOne = size.height / (artworkSide + 120 + Self.belowArtHeight)
+        let belowOne = (size.height - Self.belowArtHeight * (1 - k)) / (artworkSide + 120 + Self.belowArtHeight * k)
+        let byHeight = atOrAboveOne >= 1 ? atOrAboveOne : belowOne
+        return quantised(min(widthScale(in: size), byHeight))
+    }
+
+    /// How much to scale the lyric text. Only the window's width matters: the lyrics scroll, so a
+    /// shorter window just shows fewer lines, and shrinking the text there would only make it
+    /// harder to read.
+    func lyricScale(in size: CGSize) -> CGFloat {
+        quantised(widthScale(in: size))
+    }
+
+    @ViewBuilder var songControls: some View {
+        HStack(spacing: 28) {
+            Button { viewmodel.currentPlayerInstance.rewind() } label: {
+                Image(systemName: "backward.fill").font(.system(size: 26))
             }
-//            .glassEffect()
-            fullscreenButton(systemName: viewmodel.isPlaying ? "pause" : "play", hoverType: .playpause, keyEquivalent: " ") {
-                viewmodel.currentPlayerInstance.togglePlayback()
+            .onHover { currentHover = $0 ? .rewind : .none }
+            Button { viewmodel.togglePlayback() } label: {
+                Image(systemName: viewmodel.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 36))
+                    .frame(width: 40)
+                    .contentTransition(.symbolEffect(.replace, options: .speed(2)))
             }
-//            .glassEffect()
-            fullscreenButton(systemName: "speaker.plus", hoverType: .volumehigh, keyEquivalent: .upArrow) {
-                viewmodel.currentPlayerInstance.increaseVolume()
+            .onHover { currentHover = $0 ? .playpause : .none }
+            .keyboardShortcut(" ", modifiers: [])
+            Button { viewmodel.currentPlayerInstance.forward() } label: {
+                Image(systemName: "forward.fill").font(.system(size: 26))
             }
-//            .glassEffect()
+            .onHover { currentHover = $0 ? .forward : .none }
         }
-        .font(.system(size: 15))
-        HStack(alignment: .center, spacing: 5) {
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder var progressBar: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let liveTime = viewmodel.currentTimeValue(for: context.date)
+            VStack(spacing: 6) {
+                ProgressView(value: min(liveTime, Double(max(viewmodel.duration, 1))), total: Double(max(viewmodel.duration, 1)))
+                    .progressViewStyle(ColoredThinProgressViewStyle(color: .white, thickness: 6))
+                    .frame(height: 6)
+                HStack {
+                    Text(viewmodel.formattedCurrentTime(for: context.date))
+                    Spacer()
+                    Text(viewmodel.formattedDuration)
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    var volumeBinding: Binding<Double> {
+        Binding(
+            get: { Double(viewmodel.currentVolume) },
+            set: { newValue in
+                viewmodel.currentPlayerInstance.setVolume(to: newValue)
+                viewmodel.currentVolume = Int(newValue)
+            }
+        )
+    }
+
+    /// Whether translation, romanization or Chinese conversion is on, for the translation button's selected look.
+    var translationOptionActive: Bool {
+        let settings = viewmodel.userDefaultStorage
+        return settings.translate || settings.romanize || settings.chinesePreference != 0
+    }
+
+    @ViewBuilder var translationMenu: some View {
+        Menu {
+            TranslationOptionsContent(supportedLanguages: supportedLanguages)
+        } label: {
+            toolbarIcon("translate")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(ToolbarButtonStyle(selected: translationOptionActive))
+        .fixedSize()
+        .onHover { currentHover = $0 ? .translate : .none }
+        .overlay(alignment: .bottom) { toolbarTip(.translate) }
+    }
+
+    @ViewBuilder func toolbarTip(_ type: HoverOptions) -> some View {
+        if currentHover == type {
+            Text(displayHoverTooltip())
+                .textCase(.uppercase)
+                .font(.system(size: 11, weight: .light, design: .monospaced))
+                .multilineTextAlignment(.center)
+                .frame(width: 280, alignment: .center)
+                .fixedSize(horizontal: false, vertical: true)
+                .alignmentGuide(.bottom) { $0[.top] }
+                .offset(y: 28)
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// A circular toolbar button that lights up under the pointer. `selected` marks a toggle that is on,
+    /// with a disc of accent-tinted glass.
+    struct ToolbarButtonStyle: ButtonStyle {
+        var selected = false
+        @State private var hovering = false
+        func makeBody(configuration: Configuration) -> some View {
+            let label = configuration.label
+                .frame(width: 30, height: 30)
+                .foregroundStyle(selected ? Color.white : Color.primary)
+                .background(Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.22 : (hovering ? 0.12 : 0))))
+                .contentShape(Circle())
+                .onHover { hovering = $0 }
+            if !selected {
+                label
+            } else if #available(macOS 26.0, iOS 26.0, *) {
+                label.glassEffect(.regular.tint(.accentColor).interactive(), in: .circle)
+            } else {
+                label.background(Color.accentColor, in: .circle)
+            }
+        }
+    }
+
+    @ViewBuilder func toolbarIcon(_ name: String, dimmed: Bool = false) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 16, weight: .medium))
+            .frame(width: 18, height: 18)
+            .contentShape(Rectangle())
+            .opacity(dimmed ? 0.4 : 1)
+    }
+
+    func toggleMute() {
+        let player = viewmodel.currentPlayerInstance
+        if viewmodel.currentVolume == 0 {
+            let restore = volumeBeforeMute > 0 ? volumeBeforeMute : 50
+            player.setVolume(to: Double(restore))
+            viewmodel.currentVolume = restore
+        } else {
+            volumeBeforeMute = viewmodel.currentVolume
+            player.setVolume(to: 0)
+            viewmodel.currentVolume = 0
+        }
+    }
+
+    @ViewBuilder var glassToolbar: some View {
+        HStack(spacing: 6) {
+            Button {
+                toggleMute()
+            } label: {
+                Image(systemName: viewmodel.currentVolume == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: Double(viewmodel.currentVolume)/100)
+                    .contentTransition(.symbolEffect(.replace))
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(width: 18, height: 18)
+            }
+            .buttonStyle(ToolbarButtonStyle())
+            Slider(value: volumeBinding, in: 0...100) { Text("Volume") }
+                .labelsHidden()
+                .tint(.secondary)
+                .frame(width: 120)
+            Divider().frame(height: 18)
             Button {
                 viewmodel.showLyrics.toggle()
             } label: {
-                HoverableIcon(systemName: "music.note.list", sideLength: 28, disabled: !viewmodel.showLyrics)
-
+                toolbarIcon("music.note.list")
             }
-            .buttonStyle(FullscreenButtonIconStyle())
-            #if os(macOS)
-            .onHover { hover in
-                currentHover = hover ? .showlyrics : .none
-            }
-            .keyboardShortcut("h")
-            #endif
-            .disabled(viewmodel.currentlyPlayingLyrics.isEmpty)
-
-            Button {
-                viewmodel.userDefaultStorage.translate.toggle()
-            } label: {
-                HoverableIcon(systemName: "translate", sideLength: 28, disabled: !viewmodel.userDefaultStorage.translate)
-            }
-            .buttonStyle(FullscreenButtonIconStyle())
-            #if os(macOS)
-            .onHover { hover in
-                currentHover = hover ? .translate : .none
-            }
-            .keyboardShortcut("t")
-            #endif
-            .disabled(viewmodel.currentlyPlayingLyrics.isEmpty)
-
-
-
-            Button {
-                animate.toggle()
-            } label: {
-                HoverableIcon(systemName: "leaf", sideLength: 28, disabled: !animate)
-            }
-            .buttonStyle(FullscreenButtonIconStyle())
-            #if os(macOS)
-            .onHover { hover in
-                currentHover = hover ? .pauseanimation : .none
-            }
-            .keyboardShortcut("a")
-            #endif
-
+            .buttonStyle(ToolbarButtonStyle(selected: viewmodel.showLyrics))
+            .onHover { currentHover = $0 ? .showlyrics : .none }
+            .overlay(alignment: .bottom) { toolbarTip(.showlyrics) }
+            translationMenu
             #if os(macOS)
             Button {
-                highlightTip.invalidate(reason: .actionPerformed)
-                showSettingsPopover = true
+                viewmodel.showFullscreenSearch = true
             } label: {
-                HoverableIcon(systemName: "gear", sideLength: 28)
+                toolbarIcon("magnifyingglass")
             }
-            .buttonStyle(FullscreenButtonIconStyle())
-            .popoverTip(highlightTip, arrowEdge: .bottom)
-            .onHover { hover in
-                currentHover = hover ? .settings : .none
-            }
-            .popover(isPresented: $showSettingsPopover) {
-                @Bindable var viewmodel = viewmodel
-                VStack(spacing: 7) {
-                    Toggle("Blur surrounding lyrics", isOn: $viewmodel.userDefaultStorage.blurFullscreen)
-                    Toggle("Animate on startup", isOn: $viewmodel.userDefaultStorage.animateOnStartupFullscreen)
-                    Button("Reset to default") {
-
-                    }
-                }
-                .padding(10)
-            }
-            #endif
-            #if os(macOS)
-            if let shareURL = viewmodel.currentPlayerInstance.shareURL(for: viewmodel.currentlyPlaying) {
-                ShareLink(item: shareURL) {
-                    HoverableIcon(systemName: "square.and.arrow.up.circle.fill", sideLength: 30)
-                }
-                .imageScale(.large)
-                .buttonStyle(FullscreenButtonIconStyle())
-                .onHover { hover in
-                    currentHover = hover ? .sharing : .none
-                }
+            .buttonStyle(ToolbarButtonStyle())
+            .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
+            .onHover { currentHover = $0 ? .search : .none }
+            .overlay(alignment: .bottom) { toolbarTip(.search) }
+            .popover(isPresented: Bindable(viewmodel).showFullscreenSearch, arrowEdge: .bottom) {
+                SearchWindow(isPopover: true, sharedSession: searchSession)
+                    .frame(width: 700, height: 500)
+                    .environment(viewmodel)
             }
             #endif
         }
-        .font(.system(size: 12))
+        .padding(3)
+        .focusedSceneValue(\.fullscreenControls, FullscreenControls(
+            showLyrics: viewmodel.showLyrics,
+            canSearch: viewmodel.userDefaultStorage.hasOnboarded,
+            canAdjustVolume: !viewmodel.showFullscreenSearch,
+            toggleLyrics: { viewmodel.showLyrics.toggle() },
+            search: { viewmodel.showFullscreenSearch = true },
+            adjustVolume: { viewmodel.adjustVolume(by: $0) }))
+        .apply {
+            if #available(macOS 26.0, iOS 26.0, *) {
+                $0.glassEffect(.regular, in: .capsule)
+            } else {
+                $0.background(.ultraThinMaterial, in: .capsule)
+            }
+        }
     }
 
-    @ViewBuilder var albumArt: some View {
-        VStack {
-            Spacer()
+    /// The album art at its design size; the caller scales it.
+    @ViewBuilder var artworkView: some View {
             if let artworkImage = viewmodel.artworkImage {
                 #if os(macOS)
                 Image(nsImage: artworkImage)
                     .resizable()
                     .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
-                    .frame(width: viewmodel.canDisplayLyrics ? 550 : 700, height: viewmodel.canDisplayLyrics ? 550 : 700)
+                    .frame(width: artworkSide, height: artworkSide)
+                    .scaleEffect(viewmodel.isPlaying ? 1 : 0.88)
+                    .animation(.bouncy(duration: 0.45, extraBounce: 0.05), value: viewmodel.isPlaying)
                 #else
                 Image(uiImage: artworkImage)
                     .resizable()
                     .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
-                    .frame(width: canDisplayLyrics ? 550 : 700, height: canDisplayLyrics ? 550 : 700)
+                    .frame(width: artworkSide, height: artworkSide)
+                    .scaleEffect(viewmodel.isPlaying ? 1 : 0.88)
+                    .animation(.bouncy(duration: 0.45, extraBounce: 0.05), value: viewmodel.isPlaying)
                 #endif
             }
             else {
@@ -184,28 +311,71 @@ struct FullscreenView: View {
                     .background(.gray)
                     .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
-                    .frame(width: viewmodel.canDisplayLyrics ? 550 : 650, height: viewmodel.canDisplayLyrics ? 550 : 650)
+                    .frame(width: artworkSide, height: artworkSide)
+                    .scaleEffect(viewmodel.isPlaying ? 1 : 0.88)
+                    .animation(.bouncy(duration: 0.45, extraBounce: 0.05), value: viewmodel.isPlaying)
             }
-            Group {
+    }
+
+    /// Title, artist line, progress bar, controls and hint, at their design width and height.
+    @ViewBuilder var belowArt: some View {
+        VStack(alignment: .leading) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: viewmodel.currentlyPlayingName ?? "")
                     .font(.title)
                     .bold()
-                    .padding(.top, 30)
-                Text(verbatim: viewmodel.currentlyPlayingArtist ?? "")
-                    .font(.title2)
+                    // Pure white: the default label colour is white at 85%, which reads as grey over
+                    // the artwork background.
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(verbatim: artistAlbumLine)
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .frame(height: 35)
-            FullscreenButtons()
-            .frame(height: 25)
-            .buttonStyle(.plain)
-            .imageScale(.large)
-            .bold()
-            Text(displayHoverTooltip())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 24)
+            progressBar
+                .padding(.top, 14)
+            songControls
+                .padding(.top, 14)
+            Text(isPlaybackHover ? displayHoverTooltip() : "")
                 .textCase(.uppercase)
                 .font(.system(size: 14, weight: .light, design: .monospaced))
+                .frame(maxWidth: .infinity)
                 .frame(height: 20)
-            Spacer()
+                .padding(.top, 6)
         }
+    }
+
+    /// The art scaled by `scale`, with the text and buttons under it at `controlScale(for:)`,
+    /// laid out to the art's width.
+    @ViewBuilder func albumArt(scale: CGFloat) -> some View {
+        let side = artworkSide * scale
+        let cs = controlScale(for: scale)
+        VStack(alignment: .leading, spacing: 0) {
+            artworkView
+                .scaleEffect(scale)
+                .frame(width: side, height: side)
+            belowArt
+                .frame(width: side / cs, height: Self.belowArtHeight, alignment: .top)
+                .scaleEffect(cs, anchor: .top)
+                .frame(width: side, height: Self.belowArtHeight * cs, alignment: .top)
+        }
+    }
+
+    var isPlaybackHover: Bool {
+        switch currentHover {
+            case .playpause, .rewind, .forward: true
+            default: false
+        }
+    }
+
+    var artistAlbumLine: String {
+        [viewmodel.currentlyPlayingArtist, viewmodel.currentAlbumName]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " — ")
     }
 
     func displayHoverTooltip() -> LocalizedStringKey {
@@ -214,24 +384,28 @@ struct FullscreenView: View {
                 viewmodel.isPlaying ? "Pause (spacebar)" : "Play (spacebar)"
             case .showlyrics:
                 viewmodel.showLyrics ? "Hide lyrics (⌘ + H)" : "Show lyrics (⌘ + H)"
-            case .pauseanimation:
-                animate ? "Pause animations (saves battery) (⌘ + A)" : "Unpause animations (uses battery) (⌘ + A)"
             case .volumelow:
                 "Decrease volume by 5 (Down Arrow)"
             case .volumehigh:
                 "Increase volume by 5 (Up Arrow)"
+            case .rewind:
+                "Previous track"
+            case .forward:
+                "Next track"
             case .none:
                 ""
             case .translate:
-                viewmodel.userDefaultStorage.translate ? "Hide translations (⌘ + T)" : "Translate lyrics (⌘ + T)"
-            case .settings:
-                "Display fullscreen options"
-            case .sharing:
-                "Share Spotify link"
+                "Translation settings"
+            case .search:
+                "Search for lyrics (⌘ + F)"
         }
     }
 
-    @ViewBuilder func lyrics(padding: CGFloat) -> some View {
+    /// The art and controls gliding to or from the middle: Apple Music's motion, measured from a recording,
+    /// is a strong ease-out (full speed at once, a long soft landing) over about a third of a second.
+    static let lyricsToggleAnimation = Animation.timingCurve(0.25, 0.6, 0.3, 1, duration: 0.34)
+
+    @ViewBuilder func lyrics(padding: CGFloat, scale: CGFloat) -> some View {
         let lyricsEmpty = viewmodel.currentlyPlayingLyrics.isEmpty
         ZStack {
             // Scroll view is always fully opaque so it can pre-position silently
@@ -243,12 +417,26 @@ struct FullscreenView: View {
                 romanizedLyrics:         viewmodel.romanizedLyrics,
                 chineseConversionLyrics: viewmodel.chineseConversionLyrics,
                 translatedLyric:         viewmodel.translatedLyric,
-                blurFullscreen:          viewmodel.userDefaultStorage.blurFullscreen,
-                padding:                 padding
+                padding:                 padding,
+                scale:                   scale
             )
             .mask(
+                // Plain [.clear, .black, .clear] only hits full opacity at the exact
+                // vertical midpoint -- everywhere else, including the active lyric's own
+                // anchor point (38% down, see scrollToCenter), is already partway faded.
+                // Harmless for a single-line lyric (uniform dimming), but a wrapped
+                // multi-line active lyric spans real vertical range, so its earlier lines
+                // sit further from that one fully-opaque point than its last line and read
+                // visibly dimmer. Use a wide opaque plateau instead so the whole area a
+                // multi-line active lyric can occupy stays fully bright, fading only right
+                // at the panel's top/bottom edges.
                 LinearGradient(
-                    gradient: Gradient(colors: [.clear, .black, .clear]),
+                    gradient: Gradient(stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .black, location: 0.12),
+                        .init(color: .black, location: 0.88),
+                        .init(color: .clear, location: 1.0)
+                    ]),
                     startPoint: .top,
                     endPoint: .bottom
                 )
@@ -257,8 +445,19 @@ struct FullscreenView: View {
             // ProgressView sits on top and fades out once lyrics are ready,
             // revealing the already-positioned scroll view underneath.
             if lyricsEmpty {
-                ProgressView()
-                    .transition(.opacity)
+                if viewmodel.lyricsIsEmptyPostLoad && !viewmodel.isFetching {
+                    // Like Apple Music: a plain line, not a disabled button. It waits a moment before showing, so
+                    // the instant between one song and the next (when the old song's "no lyrics" is still set
+                    // while the saved lyrics load) never flashes it.
+                    Text("No lyrics available")
+                        .font(.system(size: max(15, 26 * scale), weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .multilineTextAlignment(.center)
+                        .transition(.opacity.animation(.easeIn(duration: 0.3).delay(0.6)))
+                } else {
+                    ProgressView()
+                        .transition(.opacity)
+                }
             }
         }
         .animation(.easeOut(duration: 0.6), value: lyricsEmpty)
@@ -266,62 +465,71 @@ struct FullscreenView: View {
 
     var body: some View {
         GeometryReader { geo in
-            HStack {
-                albumArt
-                    .frame(minWidth: 0.50*(geo.size.width), maxWidth: viewmodel.canDisplayLyrics ? 0.50*(geo.size.width) : .infinity)
+            let scale = layoutScale(in: geo.size)
+            HStack(spacing: 0) {
+                albumArt(scale: scale)
+                    .frame(width: viewmodel.canDisplayLyrics ? 0.50*(geo.size.width) : geo.size.width, height: geo.size.height)
                 if viewmodel.canDisplayLyrics {
-                    lyrics(padding: 0.5*(geo.size.height))
+                    lyrics(padding: 0.5*(geo.size.height), scale: lyricScale(in: geo.size))
                         .frame(minWidth: 0.50*(geo.size.width), maxWidth: 0.50*(geo.size.width))
-                        .transition(.opacity)
+                        // The lyrics recede as they hide (Apple Music blurs and dims them) and come
+                        // back once the art has mostly arrived.
+                        .transition(.asymmetric(
+                            insertion: .modifier(active: LyricsRecede(receded: true), identity: LyricsRecede(receded: false))
+                                .animation(.timingCurve(0.25, 0.6, 0.3, 1, duration: 0.35).delay(0.1)),
+                            removal: .modifier(active: LyricsRecede(receded: true), identity: LyricsRecede(receded: false))
+                                .animation(.easeInOut(duration: 0.2).delay(0.02))))
                 }
             }
-            .animation(.easeInOut(duration: 0.25), value: viewmodel.canDisplayLyrics)
+            .animation(Self.lyricsToggleAnimation, value: viewmodel.canDisplayLyrics)
+            // The shrink that goes with the lyrics' blur and fade.
+            .onChange(of: viewmodel.showLyrics) { _, shows in
+                NonScrollableScrollView.current?.recede(hiding: !shows)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            // Vertically centred on the window's traffic lights. The rest of the content stays
+            // below the titlebar (the safe area); only this overlay reaches up into it.
+            #if os(macOS)
+            glassToolbar
+                // The capsule is 36pt tall (30pt buttons + 3pt padding top and bottom).
+                .padding(.top, max(0, viewmodel.windowControlsCenterY - 18))
+                .padding(.trailing, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .ignoresSafeArea(.container, edges: .top)
+            #else
+            glassToolbar
+                .padding(20)
+            #endif
+        }
+        .task {
+            supportedLanguages = await Task.detached {
+                await LanguageAvailability().supportedLanguages
+            }.value
         }
         .background {
-            BackgroundView(colors: $gradient, timer: $timer, points: $points)
+            #if os(macOS)
+            ArtworkBackgroundView(artwork: viewmodel.artworkImage, isPlaying: viewmodel.isPlaying)
+                .ignoresSafeArea()
+            #endif
         }
         .onAppear {
-            if !viewmodel.userDefaultStorage.animateOnStartupFullscreen {
-                animate = false
-            }
-            do {
-                try Tips.configure()
-            }
-            catch {
-                print("Error configuring tips: \(error)")
-            }
-        }
-        .task(id: viewmodel.artworkImage) {
-            print("NEW ARTWORK")
-            if let artworkImage = viewmodel.artworkImage, let dominantColors = try? artworkImage.dominantColors(with: .best, algorithm: .kMeansClustering) {
-                gradient = dominantColors.map({adjustedColor($0)})
+            if !viewmodel.isStopped {
+                viewmodel.currentVolume = viewmodel.currentPlayerInstance.volume
             }
         }
     }
+}
 
-    #if os(macOS)
-    typealias PlatformColor = NSColor
-    #else
-    typealias PlatformColor = UIColor
-    #endif
-
-    func adjustedColor(_ color: PlatformColor) -> Color {
-        var hue: CGFloat = 0
-        var saturation: CGFloat = 0
-        var brightness: CGFloat = 0
-        var alpha: CGFloat = 0
-
-        color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
-        brightness = max(brightness - 0.2, 0.1)
-        if saturation < 0.9 {
-            saturation = max(0.1, saturation * 3)
-        }
-    #if os(macOS)
-        let modifiedColor = NSColor(hue: hue, saturation: saturation, brightness: brightness, alpha: alpha)
-        return Color(modifiedColor)
-    #else
-        let modifiedColor = UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: alpha)
-        return Color(modifiedColor)
-    #endif
+/// How the lyrics look while they are on their way out or in: soft and dim, as if receding into the
+/// screen. Deliberately no scale: animating a scale on the lyrics view makes the render server
+/// rasterise every glyph again at each new size, every frame, which dropped a third of the frames
+/// of the art's glide. Blur and opacity are cheap.
+struct LyricsRecede: ViewModifier {
+    let receded: Bool
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: receded ? 14 : 0)
+            .opacity(receded ? 0 : 1)
     }
 }

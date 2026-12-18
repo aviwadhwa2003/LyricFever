@@ -10,10 +10,56 @@ import AppKit
 
 #if os(macOS)
 extension NSImage {
-    func findWhiteTextLegibleMostSaturatedDominantColor() -> Int32 {
-        guard let dominantColors = try? self.dominantColors(with: .best, algorithm: .kMeansClustering).map({self.adjustedColor($0)}).sorted(by: { $0.saturationComponent > $1.saturationComponent }) else {
-            return self.findAverageColor()
+    /// K-means over a downscaled copy with fixed starting points, so the same artwork always
+    /// gives the same colors and near-identical artwork (re-encoded per track) gives near-identical
+    /// ones. ColorKit's k-means seeds randomly. Colors are returned largest cluster first.
+    func stableDominantColors(count: Int = 8) -> [NSColor] {
+        let side = 64
+        guard let image = cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return []
         }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let buffer = context.data?.bindMemory(to: UInt8.self, capacity: side * side * 4) else {
+            return []
+        }
+        let pixels = (0..<side * side).map { SIMD3<Float>(Float(buffer[$0 * 4]), Float(buffer[$0 * 4 + 1]), Float(buffer[$0 * 4 + 2])) }
+        func distance(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
+            let d = a - b
+            return (d * d).sum()
+        }
+
+        // Start from the average color, then repeatedly take the pixel farthest from those chosen
+        var centers = [pixels.reduce(.zero, +) / Float(pixels.count)]
+        var nearest = pixels.map { distance($0, centers[0]) }
+        while centers.count < count, let farthest = nearest.indices.max(by: { nearest[$0] < nearest[$1] }), nearest[farthest] > 0 {
+            centers.append(pixels[farthest])
+            for i in pixels.indices {
+                nearest[i] = min(nearest[i], distance(pixels[i], pixels[farthest]))
+            }
+        }
+
+        var sizes = [Int](repeating: 0, count: centers.count)
+        for _ in 0..<10 {
+            var sums = [SIMD3<Float>](repeating: .zero, count: centers.count)
+            sizes = [Int](repeating: 0, count: centers.count)
+            for pixel in pixels {
+                let closest = centers.indices.min(by: { distance(pixel, centers[$0]) < distance(pixel, centers[$1]) }) ?? 0
+                sums[closest] += pixel
+                sizes[closest] += 1
+            }
+            for i in centers.indices where sizes[i] > 0 {
+                centers[i] = sums[i] / Float(sizes[i])
+            }
+        }
+        return centers.indices.filter { sizes[$0] > 0 }.sorted { sizes[$0] > sizes[$1] }.map {
+            NSColor(srgbRed: CGFloat(centers[$0].x / 255), green: CGFloat(centers[$0].y / 255), blue: CGFloat(centers[$0].z / 255), alpha: 1)
+        }
+    }
+
+    func findWhiteTextLegibleMostSaturatedDominantColor() -> Int32 {
+        let dominantColors = stableDominantColors().map({self.adjustedColor($0)}).sorted(by: { $0.saturationComponent > $1.saturationComponent })
         for color in dominantColors {
             if color.brightnessComponent > 0.1 {
                 var hue: CGFloat = 0

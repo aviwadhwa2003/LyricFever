@@ -23,10 +23,6 @@ class UserDefaultStorage {
     @ObservableUserDefault(.init(key: "showSongDetailsInMenubar", defaultValue: false, store: .standard))
     @ObservationIgnored var showSongDetailsInMenubar: Bool
     #endif
-    @ObservableUserDefault(.init(key: "blurFullscreen", defaultValue: true, store: .standard))
-    @ObservationIgnored var blurFullscreen: Bool
-    @ObservableUserDefault(.init(key: "animateOnStartupFullscreen", defaultValue: true, store: .standard))
-    @ObservationIgnored var animateOnStartupFullscreen: Bool
     @ObservableUserDefault(.init(key: "romanize", defaultValue: false, store: .standard))
     @ObservationIgnored var romanize: Bool
     @ObservableUserDefault(.init(key: "romanizeMetadata", defaultValue: true, store: .standard))
@@ -62,6 +58,9 @@ class UserDefaultStorage {
     // False: Spotify, True: Apple Music
     @ObservableUserDefault(.init(key: "spotifyOrAppleMusic", defaultValue: false, store: .standard))
     @ObservationIgnored var spotifyOrAppleMusic: Bool
+    /// Whether the fullscreen window was open when the app last ran, so it comes back at launch.
+    @ObservableUserDefault(.init(key: "fullscreenWasOpen", defaultValue: false, store: .standard))
+    @ObservationIgnored var fullscreenWasOpen: Bool
     @ObservableUserDefault(.init(key: "latestUpdateWindowShown", defaultValue: 0, store: .standard))
     @ObservationIgnored var latestUpdateWindowShown: Int
     #endif
