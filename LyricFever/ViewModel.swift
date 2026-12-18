@@ -336,7 +336,7 @@ import MediaRemoteAdapter
         if let karaokeFontName, karaokeFontSize != 0, let ourKaraokeFont = NSFont(name: karaokeFontName, size: karaokeFontSize) {
             karaokeFont = ourKaraokeFont
         } else {
-            karaokeFont = NSFont.boldSystemFont(ofSize: 30)
+            karaokeFont = NSFont.systemFont(ofSize: 30, weight: .light)
         }
         #endif
         
