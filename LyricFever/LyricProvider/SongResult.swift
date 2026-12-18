@@ -15,4 +15,9 @@ struct SongResult: Identifiable {
     let artistName: String
     let id = UUID()
     let lyrics: [LyricLine]
+
+    /// Whether any line carries per-word timings.
+    var isWordSynced: Bool {
+        lyrics.contains { $0.wordTimings != nil }
+    }
 }

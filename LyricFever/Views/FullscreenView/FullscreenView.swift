@@ -118,6 +118,11 @@ struct FullscreenView: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// Whether the current lyrics carry per-word timings (shown as the badge under the progress bar).
+    var isWordSynced: Bool {
+        viewmodel.currentlyPlayingLyrics.contains { $0.wordTimings?.isEmpty == false }
+    }
+
     @ViewBuilder var progressBar: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let liveTime = viewmodel.currentTimeValue(for: context.date)
@@ -132,6 +137,14 @@ struct FullscreenView: View {
                 }
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+                .overlay {
+                    // Where Apple Music shows its "Dolby" badge: centred under the progress bar, in grey.
+                    if isWordSynced {
+                        Text("Word synced ✨")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
         }
     }
@@ -418,6 +431,10 @@ struct FullscreenView: View {
                 chineseConversionLyrics: viewmodel.chineseConversionLyrics,
                 translatedLyric:         viewmodel.translatedLyric,
                 padding:                 padding,
+                // [word-sync] The player clock includes a 400ms lead while fullscreen is open so
+                // line-change animations land on time; word highlighting should follow the actual audio.
+                isPlaying:               viewmodel.isPlaying,
+                currentTimeMS:           { viewmodel.currentTimeValue(for: Date()) - (viewmodel.animatedDisplay ? 400 : 0) },
                 scale:                   scale
             )
             .mask(
@@ -495,6 +512,8 @@ struct FullscreenView: View {
                 // The capsule is 36pt tall (30pt buttons + 3pt padding top and bottom).
                 .padding(.top, max(0, viewmodel.windowControlsCenterY - 18))
                 .padding(.trailing, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .ignoresSafeArea(.container, edges: .top)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .ignoresSafeArea(.container, edges: .top)
             #else

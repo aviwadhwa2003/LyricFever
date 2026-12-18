@@ -37,7 +37,12 @@ private func setLyricScale(_ scale: CGFloat) {
 
 /// Height of a single wrapped text block at a given width.
 /// Builds a from-scratch TextKit stack for `text` laid out in `font`, constrained to `width`,
-/// with zero line-fragment padding, so every height in this file agrees on exactly how text wraps.
+/// with zero line-fragment padding. Shared by textHeight and wordRect so the cell's own row
+/// height and each word's overlay position always agree on exactly how this text wraps --
+/// using two different layout APIs (e.g. NSString.boundingRect vs NSLayoutManager) here could
+/// each place line breaks or line heights ever so slightly differently, and the resulting
+/// mismatch between the document's assumed height and where a word-synced line's overlays
+/// actually land was a real, visible jump when a new line scrolled into place.
 private func makeTextLayout(_ text: String, font: NSFont, width: CGFloat,
                             alignment: NSTextAlignment = .natural) -> (NSTextStorage, NSLayoutManager, NSTextContainer) {
     let paragraph = NSMutableParagraphStyle()
@@ -121,7 +126,29 @@ class LyricCellView: NSView {
     private var lastIsCurrentLine: Bool = false
     private var lastBlurRadius:    CGFloat = 0.0
 
+    // [word-sync] Set only for the active line when the provider supplied word timings (see LyricWordHighlight.swift).
+    private var wordHighlight: LyricWordHighlight?
+    /// [word-sync] Same, for the bracketed aside when it's split out into annotationLabel.
+    private var annotationHighlight: LyricWordHighlight?
+    private var lastHighlightSignature: Int?
+    var hasWordHighlight: Bool { wordHighlight != nil || annotationHighlight != nil }
+
+    /// [word-sync] Every word of a word-synced current line gets its own persistent overlay
+    /// (grey "not yet sung" copy + a white copy revealed by a growing mask), each with its lift
+    /// and sweep animations scheduled ONCE, up front, with their real absolute start time (see
+    /// setupWordOverlays) -- not applied via a plain property set plus a separately-triggered
+    /// animation later. Core Animation's own fill mode is what correctly shows "not started yet"
+    /// (holding at the lift's low starting position) and "already finished" (settled, fully
+    /// revealed) for every word without this cell needing to poll/update anything per frame.
+    private var wordOverlays: [LyricWordSyncHost] = []
+    /// [word-sync] The displayed texts the current overlays were built for, so a refresh that
+    /// doesn't actually change this line's content can tell it doesn't need to rebuild them.
+    private var wordOverlaysBuiltForText: [String]?
     private static let focusFadeDuration: TimeInterval = 0.4
+    /// [word-sync] Whether playback is running, and the song position last handed to this cell.
+    private var isPlaying = true
+    private var lastSongMS: TimeInterval = 0
+
     override var isFlipped: Bool { true }
 
     override init(frame: NSRect) {
@@ -159,6 +186,8 @@ class LyricCellView: NSView {
         primaryLabel.font     = primaryFont
         translationLabel.font = translationFont
         annotationLabel.font  = annotationFont
+        // The word overlays are positioned and sized in points: rebuild them at the new size.
+        discardWordOverlays()
         layoutLabels()
     }
 
@@ -195,6 +224,96 @@ class LyricCellView: NSView {
             let ah = textHeight(annotationLabel.stringValue, font: annotationFont, width: textW)
             annotationLabel.frame = NSRect(x: cellPad, y: y, width: textW, height: ah)
         }
+
+        // [word-sync] The line layers follow their labels; a new width needs a new text layout.
+        if wordOverlays.contains(where: { $0.layoutWidth != textW }) {
+            rebuildWordOverlays(nowSongMS: lastSongMS)
+        }
+        for host in wordOverlays {
+            host.frame = (host.isAnnotation ? annotationLabel : primaryLabel).frame
+        }
+    }
+
+    /// [word-sync] Builds LyricsX's line renderer over each word-synced label (the lyric, and its
+    /// bracketed aside when that is split out). The label's own text is drawn transparent (see
+    /// `updateWordHighlight`) and keeps sizing the row; the layer draws the words, the sung sweep
+    /// and the syllable lift, and is advanced from the song position every frame.
+    private func buildWordOverlays(nowSongMS: TimeInterval, animateSelection: Bool = false) {
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let pieces: [(LyricWordHighlight?, NSTextField, NSFont, Bool)] = [
+            (wordHighlight, primaryLabel, primaryFont, false),
+            (annotationHighlight, annotationLabel, annotationFont, true),
+        ]
+        for (highlight, label, font, isAnnotation) in pieces {
+            guard let highlight, label.frame.width > 0,
+                  let host = LyricWordSyncHost(highlight: highlight, isAnnotation: isAnnotation, font: font,
+                                               alignment: label.alignment, width: label.frame.width,
+                                               contentsScale: scale)
+            else { continue }
+            host.frame = label.frame
+            // Above the label (which is transparent while a layer draws the line).
+            addSubview(host, positioned: .above, relativeTo: label)
+            host.useCellDimmingForDeselectedLine()
+            // A line that has just become current starts looking like the plain, dimmed label it
+            // replaces and eases into its selected colours as the cell brightens.
+            host.setHighlighted(lastIsCurrentLine, animated: animateSelection && lastIsCurrentLine)
+            host.update(songTimeMS: nowSongMS, isPlaying: isPlaying)
+            wordOverlays.append(host)
+        }
+    }
+
+    /// [word-sync] Tells the layers whether playback is running. They are advanced by the
+    /// display-link tick while it is; on a pause, or a seek while paused, one frame is rendered
+    /// here so the line shows where the song is (and the layers stop their own sweep clock).
+    func syncWordPlayback(isPlaying: Bool, time: TimeInterval) {
+        let playStateChanged = isPlaying != self.isPlaying
+        self.isPlaying = isPlaying
+        lastSongMS = time
+        guard !wordOverlays.isEmpty else { return }
+        if !isPlaying || playStateChanged {
+            for host in wordOverlays { host.update(songTimeMS: time, isPlaying: isPlaying) }
+        }
+    }
+
+    private func rebuildWordOverlays(nowSongMS: TimeInterval, animateSelection: Bool = false) {
+        let texts = wordOverlaysBuiltForText
+        clearWordOverlays()
+        wordOverlaysBuiltForText = texts
+        buildWordOverlays(nowSongMS: nowSongMS, animateSelection: animateSelection)
+    }
+
+    /// Drops the word overlays so the next `configure` builds them again from the new timings.
+    func discardWordOverlays() {
+        clearWordOverlays()
+        wordHighlight = nil
+        annotationHighlight = nil
+        lastHighlightSignature = nil
+    }
+
+    private func clearWordOverlays() {
+        for container in wordOverlays { container.removeFromSuperview() }
+        wordOverlays = []
+        wordOverlaysBuiltForText = nil
+    }
+
+    /// [word-sync] Makes each highlighted label's own text transparent once (the layers draw the
+    /// words; the label keeps sizing the row), then advances the layers to `time`. Called every
+    /// display frame while a word-synced line is playing.
+    func updateWordHighlight(time: TimeInterval) {
+        lastSongMS = time
+        guard hasWordHighlight else { return }
+        if lastHighlightSignature == nil {
+            lastHighlightSignature = 0
+            if let wordHighlight {
+                primaryLabel.attributedStringValue = wordHighlight.baseAttributedString(font: primaryFont,
+                                                                                        alignment: primaryLabel.alignment)
+            }
+            if let annotationHighlight {
+                annotationLabel.attributedStringValue = annotationHighlight.baseAttributedString(font: annotationFont,
+                                                                                                 alignment: annotationLabel.alignment)
+            }
+        }
+        for host in wordOverlays { host.update(songTimeMS: time, isPlaying: isPlaying) }
     }
 
     // MARK: Translation tuck / untuck
@@ -291,7 +410,8 @@ class LyricCellView: NSView {
     func configure(primaryText: String, translationText: String?,
                    isCurrentLine: Bool, isLastLine: Bool, isPastLine: Bool,
                    blurRadius: CGFloat, animationDelay: Double = 0,
-                   skipAnimations: Bool = false) {
+                   skipAnimations: Bool = false,
+                   wordTimings: [LyricWord]? = nil, currentTimeMS: TimeInterval = 0) {
         // A leading or trailing bracketed aside is split out into its own smaller line, with or
         // without a translation (the translation covers the main text only).
         if let extracted = extractBracketAnnotation(from: primaryText) {
@@ -314,12 +434,46 @@ class LyricCellView: NSView {
             translationLabel.isHidden = true
         }
 
+        // [word-sync] The stringValue assignment above reset any highlighting; re-apply it right
+        // away so there's no frame of fully-lit text before the next tick. The per-word overlay
+        // creation is deferred until after layoutLabels() runs below (see the end of this
+        // function) -- primaryLabel.frame isn't updated to this call's correct value until
+        // then. Unsung words sit exactly where the plain text was and rise from there, so
+        // building them as the line takes focus doesn't make it dip.
+        // Only timing the line renderer can use counts: otherwise the plain label stays as it is.
+        wordHighlight = LyricWordHighlight(wordTimings: wordTimings, fullText: primaryText,
+                                           displayedText: primaryLabel.stringValue,
+                                           searchFromEnd: annotationPosition == .above)
+            .flatMap { $0.synchronizedTiming() != nil ? $0 : nil }
+        annotationHighlight = annotationPosition.flatMap { position in
+            LyricWordHighlight(wordTimings: wordTimings, fullText: primaryText,
+                               displayedText: annotationLabel.stringValue,
+                               searchFromEnd: position == .below)
+        }.flatMap { $0.synchronizedTiming() != nil ? $0 : nil }
+        // Only lines being sung get per-word layers; a line that just finished keeps its own
+        // while it fades out. Everything else is plain text, dimmed by the cell like any other
+        // lyric -- unsung grey on top of that left upcoming lines nearly invisible, and layers
+        // for many lines under blur are expensive to move.
+        if !(isCurrentLine || (isPastLine && wordOverlaysBuiltForText != nil)) {
+            wordHighlight = nil
+            annotationHighlight = nil
+        }
         primaryLabel.textColor = .white
         annotationLabel.textColor = .white
+        if !hasWordHighlight {
+            clearWordOverlays()
+        }
+        lastHighlightSignature = nil
+        updateWordHighlight(time: currentTimeMS)
 
         let targetAlpha: CGFloat = (isLastLine || isPastLine) ? 0 : (isCurrentLine ? 1.0 : 0.35)
         let focusChanged = isCurrentLine != lastIsCurrentLine
         lastIsCurrentLine = isCurrentLine
+        // A line that stops being current fades its sung sweep out; one that becomes current again
+        // (a seek back) starts from an empty sweep.
+        for host in wordOverlays where host.isHighlighted != isCurrentLine {
+            host.setHighlighted(isCurrentLine, animated: !skipAnimations)
+        }
 
         let fromRadius = lastBlurRadius
         lastBlurRadius = blurRadius
@@ -360,6 +514,25 @@ class LyricCellView: NSView {
         }
 
         layoutLabels()
+
+        // [word-sync] Only now, after layoutLabels() has given primaryLabel its correct frame
+        // for this call's content, is it safe to position the per-word overlays off of it.
+        // configure() runs on every refresh of this cell, for every line, not just once -- an
+        // unrelated refresh (blur toggle, translation toggle, the multi-focus recheck, a
+        // different line becoming current, etc.) firing while THIS line's overlays already
+        // exist and are mid-animation (or already settled) must not rebuild them: that would
+        // destroy every word's progress and restart them all from their low starting position.
+        // Only rebuild when the displayed text itself is new (first time this line's overlays
+        // are being built at all, or its text changed, e.g. a romanization toggle).
+        if hasWordHighlight {
+            let texts = [wordHighlight?.displayedText ?? "", annotationHighlight?.displayedText ?? ""]
+            // Only once the cell has a width: with none, no overlays can be built, and marking
+            // them built would stop a later refresh from trying again.
+            if wordOverlaysBuiltForText != texts, bounds.width > 0 {
+                wordOverlaysBuiltForText = texts
+                rebuildWordOverlays(nowSongMS: currentTimeMS, animateSelection: focusChanged && isCurrentLine && !skipAnimations)
+            }
+        }
     }
 
     private func applyBlur(radius: CGFloat) {
@@ -535,6 +708,15 @@ struct LyricsNSScrollView: NSViewRepresentable {
     let chineseConversionLyrics: [String]
     let translatedLyric:         [String]
     let padding:                 CGFloat
+    /// [word-sync] Whether playback is running (pauses the word-highlight display link when not).
+    let isPlaying:               Bool
+    /// [word-sync] Live song position in ms, read once per display frame to drive word highlighting.
+    let currentTimeMS:           @MainActor () -> TimeInterval
+
+    /// [word-sync] Apple Music moves to the next line about 1s before its first word (measured: the
+    /// scroll starts ~1.0s ahead and has mostly settled ~0.45s before the word), once the line
+    /// before it has been sung. The player's own index only advances 400ms ahead.
+    private static let nextLineLeadMS: TimeInterval = 1000
     /// Size of the lyrics relative to the size they were designed at (1 = 51pt lines).
     var scale:                   CGFloat = 1
 
@@ -555,6 +737,35 @@ struct LyricsNSScrollView: NSViewRepresentable {
         var prevScale:             CGFloat      = 1
         /// Set when lyrics change so only the first async fires the pre-position logic.
         var pendingPrePosition:    Bool         = false
+
+        // [word-sync] Display-link driver that re-renders the focused lines' word highlighting.
+        @MainActor var wordDriver:    LyricWordHighlightDriver?
+        /// The primary line plus any earlier ones still finishing their own words (see
+        /// LyricsNSScrollView.focusedIndices) -- all ticked, not just the single primary cell.
+        @MainActor var activeCells:   [LyricCellView] = []
+        @MainActor var timeProvider:  (@MainActor () -> TimeInterval)?
+        /// Re-evaluates focusedIndices fresh each tick, using the state as of the most recent
+        /// updateNSView call (lyrics/currentIndex don't go stale between calls; only `time` does,
+        /// and that's read separately every tick via timeProvider).
+        @MainActor var focusedIndicesProvider: (() -> Set<Int>)?
+        /// The line the view is treating as current right now (see `effectiveIndex`), re-read every
+        /// tick: it can move ahead of the player's index purely from time passing.
+        @MainActor var primaryIndexProvider: (() -> Int?)?
+        @MainActor var lastFocusedIndices: Set<Int> = []
+        /// Re-runs the full cell refresh -- used when focusedIndices changes purely from time
+        /// passing (an extra focused line's own words finishing) with no other state change to
+        /// otherwise trigger updateNSView's normal refresh path.
+        @MainActor var refreshTick: (() -> Void)?
+
+        /// [word-sync] Runs the driver only while playing a focused line that actually has word
+        /// timings, and renders one frame on a pause/seek so the frozen state is current.
+        @MainActor func syncWordDriver(isPlaying: Bool) {
+            let shouldRun = isPlaying && activeCells.contains { $0.hasWordHighlight }
+            wordDriver?.isPaused = !shouldRun
+            if !shouldRun, let time = timeProvider?() {
+                for cell in activeCells { cell.updateWordHighlight(time: time) }
+            }
+        }
 
         /// Sync the document view's frame to match the clip view's current width
         /// and the computed content height.  Call this any time lyrics or clip
@@ -583,6 +794,12 @@ struct LyricsNSScrollView: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    // [word-sync] CADisplayLink retains its target, so it has to be stopped explicitly.
+    static func dismantleNSView(_ nsView: NonScrollableScrollView, coordinator: Coordinator) {
+        coordinator.wordDriver?.stop()
+        coordinator.wordDriver = nil
+    }
+
     // MARK: makeNSView
 
     func makeNSView(context: Context) -> NonScrollableScrollView {
@@ -607,6 +824,21 @@ struct LyricsNSScrollView: NSViewRepresentable {
         c.scrollView   = scrollView
         c.documentView = documentView
 
+        // [word-sync]
+        c.wordDriver = LyricWordHighlightDriver(view: scrollView) { [weak c] in
+            guard let c, let time = c.timeProvider?() else { return }
+            // A multi-line-focused line drops out of focus exactly when ITS OWN words finish --
+            // purely from time passing, with no other state change to otherwise trigger a
+            // normal refresh. Re-check every tick so that still happens promptly.
+            let freshPrimary = c.primaryIndexProvider?()
+            if let fresh = c.focusedIndicesProvider?(),
+               fresh != c.lastFocusedIndices || freshPrimary != c.prevIndex {
+                c.lastFocusedIndices = fresh
+                c.refreshTick?()
+            }
+            for cell in c.activeCells { cell.updateWordHighlight(time: time) }
+        }
+
         // Watch clip-view frame changes (window resize) to keep document width in sync.
         scrollView.contentView.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(
@@ -621,6 +853,27 @@ struct LyricsNSScrollView: NSViewRepresentable {
 
     func updateNSView(_ nsView: NonScrollableScrollView, context: Context) {
         let c = context.coordinator
+        c.timeProvider = currentTimeMS   // [word-sync]
+        // [word-sync] Reassigned every call so these close over the current `self` (lyrics/
+        // currentIndex as of the last update, which is all they need -- only `time` has to be
+        // read fresh every tick, and that already goes through timeProvider above).
+        c.focusedIndicesProvider = { [self] in
+            focusedIndices(primary: effectiveIndex(time: currentTimeMS()), time: currentTimeMS())
+        }
+        c.primaryIndexProvider = { [self] in effectiveIndex(time: currentTimeMS()) }
+        c.refreshTick = { [self] in
+            let primary = effectiveIndex(time: currentTimeMS())
+            c.prevIndex = primary
+            c.prevIndexWasNil = primary == nil
+            refreshCells(coordinator: c, focusIndex: primary, animated: true)
+            // The line being held on screen may have just finished, or the next one is due: move on.
+            c.syncDocumentFrame()
+            if let idx = scrollIndex(primary: primary, focused: c.lastFocusedIndices) {
+                scrollToCenter(coordinator: c, index: idx, animated: true)
+            }
+        }
+        let primary = effectiveIndex(time: currentTimeMS())
+
         if padding != c.prevPadding {
             c.prevPadding = padding
             c.documentView.topPadding    = padding
@@ -641,31 +894,35 @@ struct LyricsNSScrollView: NSViewRepresentable {
         }
 
         let lyricsChanged      = lyrics != c.prevLyrics
-        let indexBecameValid   = c.prevIndexWasNil && currentIndex != nil
+        let indexBecameValid   = c.prevIndexWasNil && primary != nil
         let suppressAnimations = lyricsChanged || indexBecameValid
 
+        // Lyrics replaced while others were showing (a search result swapped in for the current
+        // song): keep the cells and the scroll position so the swap isn't visible. A song change
+        // clears the lyrics first, so it still gets a fresh set of cells.
+        let hotSwap = lyricsChanged && !c.prevLyrics.isEmpty && !lyrics.isEmpty
         if lyricsChanged {
             c.prevLyrics = lyrics
             c.pendingPrePosition = true    // arm the one-shot pre-position
-            rebuildCells(coordinator: c)   // always instant inside rebuildCells
+            rebuildCells(coordinator: c, reusingCells: hotSwap)   // always instant inside rebuildCells
         }
 
         let needsRefresh = lyricsChanged
-            || currentIndex         != c.prevIndex
+            || primary              != c.prevIndex
             || romanizedLyrics      != c.prevRomanized
             || chineseConversionLyrics != c.prevChinese
             || translatedLyric      != c.prevTranslated
             || scaleChanged
         
         // Capture before prevIndex is updated so we know if the index itself moved.
-        let indexJustChanged = currentIndex != c.prevIndex && currentIndex != nil
+        let indexJustChanged = primary != c.prevIndex && primary != nil
 
         // Showing or hiding the translations (nothing else changing): remember where every line is
         // and what its translation looked like, to animate from once they have been laid out again.
-        // Also before the first line, when no lyric is current yet (currentIndex is nil): the view then sits at
+        // Also before the first line, when no lyric is current yet (primary is nil): the view then sits at
         // its pre-position with the first line anchored, so the lines below glide the same way.
         let translationToggled = !lyricsChanged && !scaleChanged && !indexBecameValid
-            && currentIndex == c.prevIndex
+            && primary == c.prevIndex
             && translatedLyric.isEmpty != c.prevTranslated.isEmpty
         var tuckBefore: (originY: CGFloat, tops: [CGFloat], snapshots: [LyricCellView.TranslationSnapshot?])?
         if translationToggled {
@@ -676,13 +933,18 @@ struct LyricsNSScrollView: NSViewRepresentable {
         }
 
         if needsRefresh {
-            c.prevIndex             = currentIndex
-            c.prevIndexWasNil       = currentIndex == nil
+            c.prevIndex             = primary
+            c.prevIndexWasNil       = primary == nil
             c.prevRomanized         = romanizedLyrics
             c.prevChinese           = chineseConversionLyrics
             c.prevTranslated        = translatedLyric
-            refreshCells(coordinator: c, animated: !suppressAnimations && !scaleChanged)
+            refreshCells(coordinator: c, focusIndex: primary, animated: !suppressAnimations && !scaleChanged)
         }
+
+        // [word-sync] Every line has its own scheduled animations, not just the focused ones.
+        let songTime = currentTimeMS()
+        for cell in c.documentView.lyricViews { cell.syncWordPlayback(isPlaying: isPlaying, time: songTime) }
+        c.syncWordDriver(isPlaying: isPlaying)   // [word-sync]
 
         // Sync document frame (content height may have changed).
         c.syncDocumentFrame()
@@ -692,10 +954,11 @@ struct LyricsNSScrollView: NSViewRepresentable {
         let layoutOnlyChange = needsRefresh && !indexJustChanged && !lyricsChanged
         // With no current line the scroll position stays where the pre-position put it, so only the
         // tuck animation (anchored at the first line) needs to run.
-        if layoutOnlyChange, currentIndex != nil || tuckBefore != nil {
-            let idx = currentIndex ?? 0
+        let layoutAnchor = scrollIndex(primary: primary, focused: c.lastFocusedIndices)
+        if layoutOnlyChange, layoutAnchor != nil || tuckBefore != nil {
+            let idx = layoutAnchor ?? 0
             c.documentView.layoutSubtreeIfNeeded()
-            if currentIndex != nil {
+            if layoutAnchor != nil {
                 scrollToCenter(coordinator: c, index: idx, animated: false)
             }
 
@@ -715,8 +978,15 @@ struct LyricsNSScrollView: NSViewRepresentable {
             }
         }
 
+        // A hot swap with the same current line: lay the new lines out and put the scroll back where
+        // it was before anything is drawn, so nothing is seen to move.
+        if hotSwap, !indexJustChanged, let idx = scrollIndex(primary: primary, focused: c.lastFocusedIndices) {
+            c.documentView.layoutSubtreeIfNeeded()
+            scrollToCenter(coordinator: c, index: idx, animated: false)
+        }
+
         // Scroll after layout has settled.
-        let targetIndex = currentIndex
+        let targetIndex = scrollIndex(primary: primary, focused: c.lastFocusedIndices)
         DispatchQueue.main.async { [c] in
             c.syncDocumentFrame()   // re-check now that real dimensions are known
             if let idx = targetIndex {
@@ -766,25 +1036,89 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 sv.contentView.scroll(to: NSPoint(x: 0, y: targetY))
                 sv.reflectScrolledClipView(sv.contentView)
             }
-            // currentIndex == nil but no pending pre-position → keep current scroll position.
+            // No current line but no pending pre-position → keep current scroll position.
         }
     }
 
     // MARK: Cell management
 
-    private func rebuildCells(coordinator: Coordinator) {
+    private func rebuildCells(coordinator: Coordinator, reusingCells: Bool = false) {
         let dv = coordinator.documentView!
-        for v in dv.lyricViews { v.removeFromSuperview() }
-        dv.lyricViews = lyrics.map { _ in LyricCellView() }
-        for v in dv.lyricViews { dv.addSubview(v) }
+        if reusingCells {
+            // Keep the cells that are already laid out, with their alpha, blur and size, and only
+            // add or drop the ones at the end. A brand-new cell has no width until the document view
+            // lays it out, and a word-synced line configured at zero width gets no word overlays.
+            var views = dv.lyricViews
+            while views.count > lyrics.count { views.removeLast().removeFromSuperview() }
+            while views.count < lyrics.count {
+                let view = LyricCellView(frame: NSRect(x: 0, y: 0, width: dv.bounds.width, height: 1))
+                dv.addSubview(view)
+                views.append(view)
+            }
+            dv.lyricViews = views
+            // The old lines' word overlays carry the old timings; each is rebuilt for the new ones.
+            for v in views { v.discardWordOverlays() }
+        } else {
+            for v in dv.lyricViews { v.removeFromSuperview() }
+            dv.lyricViews = lyrics.map { _ in LyricCellView() }
+            for v in dv.lyricViews { dv.addSubview(v) }
+        }
         // The new cells have no frames yet; make sure a scroll computed before the next display
         // pass sees them laid out, instead of reading every cell at y = 0.
         dv.needsLayout = true
-        refreshCells(coordinator: coordinator, animated: false)
+        refreshCells(coordinator: coordinator, focusIndex: effectiveIndex(time: currentTimeMS()), animated: false)
     }
 
-    private func refreshCells(coordinator: Coordinator, animated: Bool = true) {
+    /// [word-sync] The line the view treats as current. Normally the player's index, but a
+    /// word-synced line that has been fully sung hands focus to the next line early, ~1s before
+    /// its first word (see `nextLineLeadMS`) -- never before the line has finished, so it is
+    /// never cut off, and never for line-synced lyrics, whose lines have no end time to wait for.
+    /// A pure function of the time, so a seek or a pause can't leave it stale.
+    private func effectiveIndex(time: TimeInterval) -> Int? {
+        guard let currentIndex else { return nil }
+        let next = currentIndex + 1
+        guard currentIndex < lyrics.count, next < lyrics.count,
+              let lastWord = lyrics[currentIndex].wordTimings?.last else { return currentIndex }
+        let lineEnd = lastWord.startTimeMS + lastWord.durationMS
+        let nextStart = lyrics[next].wordTimings?.first?.startTimeMS ?? lyrics[next].startTimeMS
+        return time >= max(lineEnd, nextStart - Self.nextLineLeadMS) ? next : currentIndex
+    }
+
+    /// [word-sync] The primary active line, plus any earlier lines whose own last word hasn't
+    /// finished yet -- so a line being sung across into the next one's start doesn't drop out
+    /// of focus just because playback nominally moved on. Looks backward only: a line is kept
+    /// exactly as long as its own words are still ongoing, never forced to stay past that, and
+    /// only for lines that actually have word timings to overlap with in the first place.
+    private func focusedIndices(primary: Int?, time: TimeInterval) -> Set<Int> {
+        guard let primary else { return [] }
+        var result: Set<Int> = [primary]
+        var i = primary - 1
+        while i >= 0 {
+            guard let wordTimings = lyrics[i].wordTimings, let lastWord = wordTimings.last else { break }
+            guard time < lastWord.startTimeMS + lastWord.durationMS else { break }
+            result.insert(i)
+            i -= 1
+        }
+        return result
+    }
+
+    /// [word-sync] The line to scroll to: normally the primary one, but while an earlier line is
+    /// still being sung over it, stay on that earlier line so it isn't pushed off screen yet.
+    /// Only a real overlap counts (it ends after the primary line starts) -- the primary index
+    /// advances slightly early, which alone shouldn't delay the scroll.
+    private func scrollIndex(primary: Int?, focused: Set<Int>) -> Int? {
+        guard let primary, primary < lyrics.count else { return primary }
+        let primaryStart = lyrics[primary].startTimeMS
+        let overlapping = focused.filter { i in
+            guard i < primary, let lastWord = lyrics[i].wordTimings?.last else { return false }
+            return lastWord.startTimeMS + lastWord.durationMS > primaryStart
+        }
+        return overlapping.min() ?? primary
+    }
+
+    private func refreshCells(coordinator: Coordinator, focusIndex: Int?, animated: Bool = true) {
         let count = lyrics.count
+        let focused = focusedIndices(primary: focusIndex, time: currentTimeMS())
         for (i, view) in coordinator.documentView.lyricViews.enumerated() {
             guard i < count else { break }
             let element = lyrics[i]
@@ -806,13 +1140,15 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 translation = nil
             }
 
-            let isCurrentLine = (i == currentIndex)
-            let isPastLine = currentIndex.map { i < $0 } ?? false
-            // Before the first line (the song has only just started) the ramp starts from just
+            let isCurrentLine = focused.contains(i)
+            let isPastLine = (focusIndex.map { i < $0 } ?? false) && !isCurrentLine
+            // An extra focused (still-finishing) line reads as fully in-focus like the primary
+            // one -- zero distance, same as the primary gets -- not partway dimmed/blurred.
+            let distance   = isCurrentLine ? 0 : (focusIndex.map { abs(i - $0) } ?? 0)
+            // Before the first line (the song has only just started) the blur ramp starts from just
             // above line 0, as if a line before it were current, so line 0 is one step away. That
             // way nothing jumps when line 0 becomes current.
-            let blurDistance = abs(i - (currentIndex ?? -1))
-            let distance   = currentIndex.map { abs(i - $0) } ?? 0
+            let blurDistance = isCurrentLine ? 0 : abs(i - (focusIndex ?? -1))
             let animDelay  = isPastLine ? 0 : min(Double(distance) * 0.05, 0.3)
 
             view.configure(
@@ -823,8 +1159,14 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 isPastLine:      isPastLine,
                 blurRadius:      min(CGFloat(blurDistance) * 2.25, 9.0) * scale,
                 animationDelay:  animDelay,
-                skipAnimations:  !animated)
+                skipAnimations:  !animated,
+                wordTimings:     element.wordTimings,                  // [word-sync]
+                currentTimeMS:   currentTimeMS())                      // [word-sync]
         }
+        // [word-sync]
+        let views = coordinator.documentView.lyricViews
+        coordinator.activeCells = focused.sorted().compactMap { $0 < views.count ? views[$0] : nil }
+        coordinator.lastFocusedIndices = focused
     }
 
     // MARK: Scrolling
