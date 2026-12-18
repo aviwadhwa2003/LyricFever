@@ -697,6 +697,7 @@ import MediaRemoteAdapter
             isPlaying = false
             // manually cancels the lyric-updater task bc media is paused
         }
+        reanchorCurrentTimeFromPlayer()
         let currentlyPlayingName = (notification.userInfo?["Name"] as? String)
         guard let currentlyPlayingName else {
             self.currentlyPlayingName = nil
