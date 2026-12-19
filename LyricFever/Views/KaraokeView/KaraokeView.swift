@@ -49,15 +49,20 @@ struct KaraokeView: View {
     // Translations render slightly smaller than the line they belong to
     static let translationFontScale: CGFloat = 0.9
 
-    // Both two-line modes render every row at the same font size. Shrinking the upcoming line would
-    // make it visibly grow as it became current — a jump in .alternating, where the line must not
-    // move at all, and a distortion mid-slide in .upcoming. Weight and brightness separate them.
-    static let idleRowOpacity: Double = 0.55
+    // Both two-line modes render every row at the same font size and weight (the user's chosen
+    // karaokeFont). Changing font size would make a line visibly jump or distort mid-slide;
+    // changing .fontWeight inside an animated transition causes SwiftUI to cross-fade discrete
+    // Text layers on custom fonts — producing a duplicate ghost at the target offset in .upcoming
+    // and misaligned horizontal double-vision in .alternating. Opacity alone animates cleanly on
+    // the GPU for every font without shifting a single glyph.
+    static let idleRowOpacity: Double = 0.45
     // Long lines shrink to fit one row rather than wrapping, since a wrapped row would change row
     // heights and shove every other row out of place. Well below the 0.9 used in single-line mode:
     // a smaller line still reads, a moving one breaks what these modes promise.
     static let twoLineMinimumScale: CGFloat = 0.5
+    static let singleLineAnimation: Animation = .easeIn(duration: 0.2)
     static let scrollAnimation: Animation = .easeInOut(duration: 0.35)
+    static let alternatingHighlightAnimation: Animation = .easeInOut(duration: 0.25)
 
     // MARK: - Lyric text lookup
     //
@@ -245,7 +250,6 @@ struct KaraokeView: View {
 
     func upcomingRow(_ rowIndex: Int, isCurrent: Bool) -> some View {
         upcomingRowContent(rowIndex)
-            .fontWeight(isCurrent ? .bold : .regular)
             .opacity(isCurrent ? 1 : Self.idleRowOpacity)
             .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight, alignment: .top)
     }
@@ -260,6 +264,7 @@ struct KaraokeView: View {
                 // the visual cue that singing has started.
                 upcomingRow(rowIndex, isCurrent: rowIndex == anchor)
                     .offset(y: CGFloat(rowIndex - anchor) * (rowHeight + Self.lineSpacing))
+                    .transition(.identity)
             }
         }
         .frame(maxWidth: .infinity, minHeight: twoLineContentHeight, maxHeight: twoLineContentHeight, alignment: .top)
@@ -277,9 +282,8 @@ struct KaraokeView: View {
     // it becomes the line being sung. Finishing a line moves the highlight, not the text. The slot
     // that just went idle picks up the line after next straight away.
     //
-    // Slots are aligned to opposite edges, the way a karaoke machine staggers its two lines: it
-    // tells them apart without relying on colour, and it pins each slot's alignment to one edge so
-    // the bold/regular weight change can only move the *other* end of the line.
+    // Slots are aligned to opposite edges, the way a karaoke machine staggers its two lines, so
+    // they stay visually distinct without relying on colour alone.
 
     func alternatingSlotIsCurrent(slot: Int, currentIndex: Int?) -> Bool {
         guard let currentIndex else {
@@ -317,14 +321,19 @@ struct KaraokeView: View {
 
     @ViewBuilder
     func alternatingSlotView(slot: Int, currentIndex: Int?) -> some View {
+        let isCurrent = alternatingSlotIsCurrent(slot: slot, currentIndex: currentIndex)
         if let lineIndex = alternatingLineIndex(slot: slot, currentIndex: currentIndex) {
             lineContent(lineIndex, alignment: alternatingStackAlignment(slot: slot))
                 // Keyed on the line, not the playback index: the slot holding the line that just
-                // became current keeps the same id across the change, so it animates its weight and
-                // brightness in place instead of being torn down and faded back in.
+                // became current keeps the same id across the change, so it brightens smoothly in
+                // place instead of being torn down. The slot replacing a finished line fades the
+                // old text out before fading the new one in so the two lines never overlap.
                 .id(lineIndex)
-                .fontWeight(alternatingSlotIsCurrent(slot: slot, currentIndex: currentIndex) ? .bold : .regular)
-                .opacity(alternatingSlotIsCurrent(slot: slot, currentIndex: currentIndex) ? 1 : Self.idleRowOpacity)
+                .transition(.asymmetric(
+                    insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.12)),
+                    removal: .opacity.animation(.easeIn(duration: 0.12))
+                ))
+                .opacity(isCurrent ? 1 : Self.idleRowOpacity)
                 .multilineTextAlignment(alternatingTextAlignment(slot: slot))
                 // maxHeight rather than the content's own height, so the two slots split the panel
                 // evenly and each keeps a constant height whatever the other one is showing
@@ -344,6 +353,7 @@ struct KaraokeView: View {
         .frame(maxHeight: .infinity)
         .lineLimit(1)
         .minimumScaleFactor(Self.twoLineMinimumScale)
+        .animation(Self.alternatingHighlightAnimation, value: currentIndex)
     }
 
     // MARK: - Layout
@@ -354,12 +364,15 @@ struct KaraokeView: View {
         case .single:
             // Nothing to show before the first line, and ViewModel.karaokeHasContent keeps the panel
             // closed until then, so this is the original behaviour untouched.
-            if let currentlyPlayingLyricsIndex = viewmodel.currentlyPlayingLyricsIndex {
-                lineContent(currentlyPlayingLyricsIndex)
-                    .id(currentlyPlayingLyricsIndex)
-            } else {
-                Text("")
+            Group {
+                if let currentlyPlayingLyricsIndex = viewmodel.currentlyPlayingLyricsIndex {
+                    lineContent(currentlyPlayingLyricsIndex)
+                        .id(currentlyPlayingLyricsIndex)
+                } else {
+                    Text("")
+                }
             }
+            .animation(Self.singleLineAnimation, value: viewmodel.currentlyPlayingLyricsIndex)
         case .upcoming:
             upcomingView(viewmodel.currentlyPlayingLyricsIndex)
         case .alternating:
@@ -397,6 +410,7 @@ struct KaraokeView: View {
                currentAlbumArt
                .transition(.opacity)
                .opacity(karaokeTransparency/100)
+               .animation(Self.singleLineAnimation, value: currentAlbumArt)
            }
 //           .drawingGroup()
            .background(
