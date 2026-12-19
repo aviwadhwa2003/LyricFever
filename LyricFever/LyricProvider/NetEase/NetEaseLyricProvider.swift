@@ -198,8 +198,8 @@ private func unescapeHTMLEntities(in text: String) -> String {
 
 // MARK: - Manual multi-result search
 extension NetEaseLyricProvider {
-    func search(trackName: String, artistName: String) async throws -> [SongResult] {
-        let neteasesearch = try await performSearch(term: "\(trackName) \(artistName)", limit: 5)
+    func search(trackName: String, artistName: String, albumName: String) async throws -> [SongResult] {
+        let neteasesearch = try await performSearch(term: [trackName, artistName, albumName].filter { !$0.isEmpty }.joined(separator: " "), limit: 5)
 
         var results: [SongResult] = []
         for song in neteasesearch.result.songs {

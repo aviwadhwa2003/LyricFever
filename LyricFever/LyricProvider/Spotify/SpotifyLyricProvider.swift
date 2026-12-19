@@ -242,8 +242,8 @@ class SpotifyLyricProvider: LyricProvider {
         return nil
     }
     
-    func search(trackName: String, artistName: String) async throws -> [SongResult] {
-        let appleMusicHelper = try await searchForTrackForAppleMusic(artist: artistName, track: trackName)
+    func search(trackName: String, artistName: String, albumName: String) async throws -> [SongResult] {
+        let appleMusicHelper = try await searchForTrackForAppleMusic(artist: artistName, track: trackName, album: albumName.isEmpty ? nil : albumName)
         guard let appleMusicHelper else {
             print("MassSearch: SpotifyLyricProvider, couldn't fetch ID for the searchTerm \(trackName) \(artistName)")
             return []

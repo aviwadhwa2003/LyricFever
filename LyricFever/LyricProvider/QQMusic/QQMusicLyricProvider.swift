@@ -46,6 +46,14 @@ class QQMusicLyricProvider: LyricProvider {
         return result.data.song.itemlist
     }
 
+    private func albumName(forMusicID musicID: Int) async throws -> String {
+        let url = URL(string: "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg?songid=\(musicID)&format=json")!
+        var request = URLRequest(url: url)
+        request.setValue("https://y.qq.com/", forHTTPHeaderField: "Referer")
+        let (data, _) = try await session.data(for: request)
+        return try JSONDecoder().decode(QQMusicSongDetailResponse.self, from: data).data.first?.album.name ?? ""
+    }
+
     private func fetchLyricsXML(musicID: Int) async throws -> String {
         let formBody = "musicid=\(musicID)&version=15&miniversion=82&lrctype=4"
         guard let bodyData = formBody.data(using: .utf8) else {
@@ -96,13 +104,15 @@ class QQMusicLyricProvider: LyricProvider {
         return NetworkFetchReturn(lyrics: [], colorData: nil)
     }
 
-    func search(trackName: String, artistName: String) async throws -> [SongResult] {
-        let candidates = try await search(term: "\(trackName) \(artistName)")
+    func search(trackName: String, artistName: String, albumName: String) async throws -> [SongResult] {
+        let candidates = try await search(term: [trackName, artistName, albumName].filter { !$0.isEmpty }.joined(separator: " "))
         var results: [SongResult] = []
         for item in candidates.prefix(5) {
             guard let musicID = Int(item.id) else { continue }
             guard let lyrics = try? await lyricLines(forMusicID: musicID), !lyrics.isEmpty else { continue }
-            results.append(SongResult(lyricType: "QQMusic", songName: item.name, albumName: "", artistName: item.singer, lyrics: lyrics))
+            // A missing album must not cost us the result.
+            let album = (try? await self.albumName(forMusicID: musicID)) ?? ""
+            results.append(SongResult(lyricType: "QQMusic", songName: item.name, albumName: album, artistName: item.singer, lyrics: lyrics))
         }
         return results
     }
