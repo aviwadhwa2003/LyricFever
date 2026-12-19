@@ -30,3 +30,16 @@ struct QQMusicSongItem: Decodable {
     let name: String
     let singer: String
 }
+
+/// fcg_play_single_song.fcg, asked only for the album, which the search endpoint leaves out.
+struct QQMusicSongDetailResponse: Decodable {
+    let data: [Song]
+
+    struct Song: Decodable {
+        let album: Album
+
+        struct Album: Decodable {
+            let name: String
+        }
+    }
+}
