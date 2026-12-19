@@ -731,6 +731,15 @@ struct MenubarWindowView: View {
                 .animation(.smooth, value: viewmodel.currentBackground)
         )
         .animation(.snappy(duration: 0.25), value: showingNetworkErrorDetails)
+        .background {
+            // Invisible button so Esc closes the window, even with nothing focused
+            Button("Close") {
+                dismiss()
+            }
+            .keyboardShortcut(.cancelAction)
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
         .onChange(of: viewmodel.networkFetchErrors) {
             if viewmodel.networkFetchErrors.isEmpty {
                 showingNetworkErrorDetails = false
