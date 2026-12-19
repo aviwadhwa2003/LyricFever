@@ -250,6 +250,8 @@ import MediaRemoteAdapter
     private var currentLyricsUpdaterTask: Task<Void,Error>?
     private var currentLyricsDriftFix: Task<Void,Error>?
     var isFetching = false
+    /// The provider the running lyric search is asking, shown under the fullscreen spinner.
+    var searchingProviderName: String?
     private var currentAppleMusicFetchTask: Task<Void,Error>?
     
     // Songs are translated to user locale
@@ -429,6 +431,7 @@ import MediaRemoteAdapter
             }
             do {
                 print("FetchAllNetworkLyrics: fetching from \(networkLyricProvider.providerName)")
+                searchingProviderName = networkLyricProvider.providerName
                 let lyrics = try await networkLyricProvider.fetchNetworkLyrics(trackName: currentlyPlayingName, trackID: currentlyPlaying, currentlyPlayingArtist: currentlyPlayingArtist, currentAlbumName: currentAlbumName)
                 // Don't save lyrics for a search that was cancelled while the provider was answering
                 if Task.isCancelled {
@@ -1074,6 +1077,7 @@ import MediaRemoteAdapter
             print("ViewModel FetchLyrics: no lyrics from core data, going to download from internet \(trackID) \(trackName)")
             print("ViewModel FetchLyrics: isFetching set to true")
             isFetching = true
+            searchingProviderName = nil
             
             var networkLyrics: NetworkFetchReturn = await fetchAllNetworkLyrics()
             try Task.checkCancellation()
@@ -1344,6 +1348,7 @@ extension ViewModel {
     
     func appleMusicNetworkFetch() async throws {
         isFetching = true
+        searchingProviderName = nil
 //        do {
 //            print("Apple Music Network Fetch: 3 second sleep")
 //            try await Task.sleep(for: .seconds(3))

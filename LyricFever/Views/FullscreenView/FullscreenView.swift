@@ -489,8 +489,14 @@ struct FullscreenView: View {
                             insertion: .opacity.animation(.easeIn(duration: 0.3).delay(0.6)),
                             removal: .identity))
                 } else {
-                    ProgressView()
-                        .transition(.opacity)
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        // Keeps its height while empty, so the spinner doesn't move when the name arrives.
+                        Text(viewmodel.isFetching ? viewmodel.searchingProviderName.map { "Searching \($0)…" } ?? " " : " ")
+                            .font(.callout)
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                    .transition(.opacity)
                 }
             }
         }

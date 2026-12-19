@@ -35,18 +35,26 @@ final class ArtworkBackgroundHostView: NSView {
     /// Whether the window was visible at the last look, to notice it becoming visible again.
     private var wasVisible = false
     private var hasReceivedArtwork = false
-    private var occlusionObserver: NSObjectProtocol?
+    private var windowObservers: [NSObjectProtocol] = []
+    /// Kept when the view is replaced, so the shapes stay the same.
+    private var pipeline: Backdrop.NowPlayingBackdropPipeline?
+    private var windowWasClosed = false
 
     init() {
         let device = MTLCreateSystemDefaultDevice()
         textureLoader = device.map { MTKTextureLoader(device: $0) }
         super.init(frame: .zero)
         wantsLayer = true
-        guard let device,
-              let pipeline = try? Backdrop.NowPlayingBackdropPipeline(device: device, configuration: configuration),
+        pipeline = device.flatMap { try? Backdrop.NowPlayingBackdropPipeline(device: $0, configuration: configuration) }
+        installMetalView()
+    }
+
+    private func installMetalView() {
+        guard let device = textureLoader?.device, let pipeline,
               let view = try? Backdrop.ArtworkGradientMetalView(frame: .zero, device: device, pipeline: pipeline,
                                                                 drawableScale: configuration.drawableScale)
         else { return }
+        metalView?.removeFromSuperview()
         view.autoresizingMask = [.width, .height]
         view.frame = bounds
         addSubview(view)
@@ -58,7 +66,7 @@ final class ArtworkBackgroundHostView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     deinit {
-        if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
+        windowObservers.forEach(NotificationCenter.default.removeObserver)
     }
 
     func update(artwork: NSImage?, isPlaying: Bool) {
@@ -143,6 +151,12 @@ final class ArtworkBackgroundHostView: NSView {
 
     private func updateRenderingState() {
         let visible = window?.occlusionState.contains(.visible) ?? false
+        // Once its window has been closed, an MTKView never draws by itself again: it stays unpaused,
+        // but its display link is gone. A window that comes back gets a new view.
+        if visible, windowWasClosed {
+            windowWasClosed = false
+            installMetalView()
+        }
         metalView?.setPreferredFramesPerSecond(
             Backdrop.ArtworkGradientRenderingPolicy.preferredFramesPerSecond(
                 screenMaximumFramesPerSecond: window?.screen?.maximumFramesPerSecond))
@@ -161,11 +175,21 @@ final class ArtworkBackgroundHostView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
-        occlusionObserver = window.map { window in
-            NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.updateRenderingState() }
-            }
+        windowObservers.forEach(NotificationCenter.default.removeObserver)
+        windowObservers = []
+        if let window {
+            windowObservers = [
+                NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.updateRenderingState() }
+                },
+                NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.windowWasClosed = true
+                        // A reopened window must count as newly visible, to show the current cover.
+                        self?.wasVisible = false
+                    }
+                },
+            ]
         }
         updateRenderingState()
     }

@@ -11,16 +11,6 @@ import Foundation
 import simd
 
 extension AppleMusicLyrics {
-    /// The parameters `MediaCoreUI.Backdrop.CompositeRenderer` runs with in
-    /// Music 26.6's Now Playing full-window player, fixed to the "exciting"
-    /// intensity the lyrics tab selects (`SpectrumAnalysis.intensity == 1`).
-    ///
-    /// Every default was read out of MediaCoreUI 26.6 (image base
-    /// `0x25953e000`): the environment table at `0x25967A234`, the model
-    /// matrices at `0x25967A4F8` / `0x259680AAC`, the blur sigma at
-    /// `0x25967FA34`, the per-frame tick at `0x25967B980`, the texture loader
-    /// at `0x25967FCB0`, and the shader IR of `rotation_*` / `pinch_*` /
-    /// `blended_fragment` in the framework's `default.metallib`.
     struct NowPlayingBackdropConfiguration: Sendable {
         struct RotationInstance: Sendable, Equatable {
             let modelMatrix: simd_float4x4
@@ -98,7 +88,7 @@ extension AppleMusicLyrics {
             ),
             artworkAbsenceFallbackDelay: TimeInterval = 1.2,
             animationTimeScale: Double = 0.5,
-            meshSubdivisionLevel: Int = 2,
+            meshSubdivisionLevel: Int = 3,
             meshVariant: Int? = nil,
             warpTimingSpeed: Float = 3.5,
             pinchMix: Float = 1,

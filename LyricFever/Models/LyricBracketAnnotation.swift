@@ -21,7 +21,7 @@ func extractBracketAnnotation(from text: String) -> (main: String, annotation: S
         let annotation = String(trimmed[afterOpen..<closeIdx]).trimmingCharacters(in: .whitespaces)
         let remainder  = String(trimmed[trimmed.index(after: closeIdx)...]).trimmingCharacters(in: .whitespaces)
         if !annotation.isEmpty, !remainder.isEmpty {
-            return (remainder, annotation, .above)
+            return (remainder, matchingCapital(of: remainder, in: annotation), .above)
         }
     }
 
@@ -30,11 +30,19 @@ func extractBracketAnnotation(from text: String) -> (main: String, annotation: S
         let annotation  = String(trimmed[trimmed.index(after: openIdx)..<beforeClose]).trimmingCharacters(in: .whitespaces)
         let remainder   = String(trimmed[..<openIdx]).trimmingCharacters(in: .whitespaces)
         if !annotation.isEmpty, !remainder.isEmpty {
-            return (remainder, annotation, .below)
+            return (remainder, matchingCapital(of: remainder, in: annotation), .below)
         }
     }
 
     return nil
+}
+
+/// An aside starts with a capital when the main lyric does: "Stay with me (yeah)" gets "Yeah".
+private func matchingCapital(of main: String, in annotation: String) -> String {
+    guard main.first(where: \.isLetter)?.isUppercase == true,
+          let first = annotation.firstIndex(where: \.isLetter)
+    else { return annotation }
+    return annotation.replacingCharacters(in: first...first, with: annotation[first].uppercased())
 }
 
 /// The part of a line that gets translated: the line without its leading or trailing aside.

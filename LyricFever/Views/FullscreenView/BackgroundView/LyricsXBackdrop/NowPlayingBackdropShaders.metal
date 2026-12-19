@@ -16,13 +16,6 @@ struct ArtworkBackdropMeshVertex {
 };
 
 
-// MARK: - Music 26 Now Playing backdrop (MediaCoreUI.Backdrop.CompositeRenderer)
-//
-// A port of MediaCoreUI 26.6's `blended_fragment`, `rotation_vertex`,
-// `rotation_fragment`, `pinch_vertex` and `pinch_fragment`. The uniform
-// layout mirrors `NowPlayingBackdropUniforms` in NowPlayingBackdropUniforms.swift
-// field for field; keep both in the same order.
-
 struct NowPlayingQuadVertex {
     float2 position;
     float2 textureCoordinate;

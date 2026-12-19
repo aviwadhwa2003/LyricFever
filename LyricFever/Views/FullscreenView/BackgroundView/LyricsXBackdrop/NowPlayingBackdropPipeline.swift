@@ -20,19 +20,6 @@ extension AppleMusicLyrics {
         case unableToCreateFallbackTexture
     }
 
-    /// Music 26's Now Playing backdrop, `MediaCoreUI.Backdrop.CompositeRenderer`,
-    /// rebuilt on public Metal: `TextureBlender` → `RotatingArtworkRenderer` →
-    /// `MPSImageGaussianBlur` → `PinchRenderer`.
-    ///
-    /// 1. The blend pass crossfades the previous and current 128 pixel covers
-    ///    into a 128 × 128 half-float texture.
-    /// 2. The rotation pass draws three copies of that texture onto a canvas a
-    ///    quarter of the drawable's size, cleared to transparent, darkening and
-    ///    saturating each copy in gamma space.
-    /// 3. The canvas is blurred with a point-sized sigma.
-    /// 4. The pinch pass warps the blurred canvas through a subdivided
-    ///    `CAMeshTransform`-style grid onto the drawable, unpremultiplies the
-    ///    blurred edge, lifts towards white and grades saturated reds and blues.
     final class NowPlayingBackdropPipeline: ArtworkBackdropFramePipeline {
         static let intermediatePixelFormat: MTLPixelFormat = .rgba16Float
 
