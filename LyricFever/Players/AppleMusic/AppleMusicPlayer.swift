@@ -22,6 +22,9 @@ class AppleMusicPlayer: Player {
     var albumName: String? {
         appleMusicScript?.currentTrack?.album
     }
+    var albumArtistName: String? {
+        appleMusicScript?.currentTrack?.albumArtist
+    }
     var artistName: String? {
         appleMusicScript?.currentTrack?.artist
     }

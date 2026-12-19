@@ -27,16 +27,25 @@ import MediaRemoteAdapter
     let musicController = MediaController(bundleIdentifiers: ["com.apple.Music"])
 //    var appleMusicUniqueIdentifier: String?
 
-    var currentlyPlaying: String?
+    var currentlyPlaying: String? {
+        didSet {
+            if currentlyPlaying != oldValue {
+                captureCurrentColorMetadata()
+            }
+        }
+    }
     
     var currentVolume: Int = 0
     var isStopped = false
     
     var artworkImage: NSImage?
-    // The track `artworkImage` was fetched for when it came from a fallback (a local file's embedded
-    // cover or MusicBrainz) instead of the player. Colours are only derived from fallback artwork that
-    // matches the current track, so the previous track's artwork can't tint this one.
-    @ObservationIgnored var fallbackArtworkTrackID: String?
+    // What `artworkImage` belongs to: the track ID for Spotify, the title and album for Apple Music
+    // (whose artwork arrives without an ID). Colours are only derived from artwork that matches the
+    // current track, so the previous track's artwork can't tint this one, or its whole album.
+    @ObservationIgnored var artworkTrackID: String?
+    @ObservationIgnored var artworkMetadata: (title: String?, album: String?)?
+    /// Read from the player when `currentlyPlaying` changes, so it can't drift from that track
+    @ObservationIgnored private var currentColorMetadata: (title: String?, album: String?, colorID: String?)?
     var currentArtworkURL: URL?
 
     var duration: Int = 0
@@ -63,6 +72,8 @@ import MediaRemoteAdapter
                     return
                 }
                 self.artworkImage = artwork
+                self.artworkMetadata = (data?.title, data?.album)
+                self.setBackgroundColor()
             }
             // This will only be called for Apple Music events
         }
@@ -427,20 +438,14 @@ import MediaRemoteAdapter
                     let _ = SongObject(from: lyrics.lyrics, with: coreDataContainer.viewContext, trackID: currentlyPlaying, trackName: currentlyPlayingName)
                     saveCoreData()
                     return lyrics
-                } else if networkLyricProvider is SpotifyLyricProvider {
-                    print("FetchAllNetworkLyrics: no lyrics from \(networkLyricProvider.providerName)")
-                    handleSpotifyNoLyricsFallback()
                 } else {
                     print("FetchAllNetworkLyrics: no lyrics from \(networkLyricProvider.providerName)")
                 }
             } catch SpotifyLyricError.isLocalFile {
                 // Local files (added from the user's own disk, not Spotify's catalog) can
                 // never have Spotify-hosted lyrics or color. That's expected, not an error, so
-                // it doesn't go in networkFetchErrors. But color still needs the same
-                // fallback the "valid response, no lyrics" branch above gets, since otherwise
-                // this throw would skip it entirely and local files would never get a color.
-                print("FetchAllNetworkLyrics: \(networkLyricProvider.providerName) track is a local file; running no-lyrics color/artwork fallback")
-                handleSpotifyNoLyricsFallback()
+                // it doesn't go in networkFetchErrors.
+                print("FetchAllNetworkLyrics: \(networkLyricProvider.providerName) skipped for a local file")
             } catch {
                 // A cancelled request throws too; that's not a provider failure worth listing
                 if Task.isCancelled {
@@ -485,42 +490,53 @@ import MediaRemoteAdapter
 //        callColorDataServiceOnLyricColorOrArtwork(colorData: finalLyrics.colorData)
     }
     
-    private var fallbackArtworkForCurrentTrack: NSImage? {
-        guard let artworkImage, let fallbackArtworkTrackID, fallbackArtworkTrackID == currentlyPlaying else {
-            return nil
+    private var artworkForCurrentTrack: NSImage? {
+        guard let artworkImage else { return nil }
+        if currentPlayer == .appleMusic {
+            guard let artworkMetadata, let currentColorMetadata,
+                  artworkMetadata.title == currentColorMetadata.title,
+                  artworkMetadata.album == currentColorMetadata.album else {
+                return nil
+            }
+        } else {
+            guard let artworkTrackID, artworkTrackID == currentlyPlaying else {
+                return nil
+            }
         }
         return artworkImage
     }
 
-    /// For tracks whose lyrics came without a colour (non-Spotify providers, local files), derive one from
-    /// the fallback artwork. Called when that artwork arrives, which can be after the lyrics did.
-    func applyFallbackArtworkColorIfMissing() {
-        guard let currentlyPlaying,
-              ColorDataService.storedColor(for: currentlyPlaying) == nil,
-              let colorInt = fallbackArtworkForCurrentTrack?.findWhiteTextLegibleMostSaturatedDominantColor() else {
+    private func captureCurrentColorMetadata() {
+        #if os(macOS)
+        guard currentlyPlaying != nil else {
+            currentColorMetadata = nil
             return
         }
-        ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: colorInt)
-        currentBackground = intToRGB(colorInt)
-        print("ViewModel: colour \(colorInt) generated from fallback artwork for track \(currentlyPlaying)")
+        let player = currentPlayerInstance
+        let album = player.albumName
+        var colorID: String?
+        // Album artist first: it stays the same across featured guests and compilations
+        if let album, !album.isEmpty,
+           let artist = [player.albumArtistName, player.artistName].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
+            colorID = "album:\(artist.lowercased())\u{1F}\(album.lowercased())"
+        }
+        currentColorMetadata = (player.trackName, album, colorID)
+        #endif
     }
 
-    func callColorDataServiceOnLyricColorOrArtwork(colorData: Int32?) {
-        if currentPlayer == .appleMusic {
-            if let currentlyPlaying, let backgroundColor = artworkImage?.findWhiteTextLegibleMostSaturatedDominantColor() {
-                ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
-                print("ViewModel Refresh Lyrics: New color \(backgroundColor) saved for track \(currentlyPlaying)")
-            }
-        } else {
-            if let currentlyPlaying, let backgroundColor = colorData {
-                ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
-                print("ViewModel Refresh Lyrics: New color \(backgroundColor) saved for track \(currentlyPlaying)")
-            } else if let currentlyPlaying, let backgroundColor = fallbackArtworkForCurrentTrack?.findWhiteTextLegibleMostSaturatedDominantColor() {
-                // The lyric provider had no colour (only Spotify supplies one): use the artwork's
-                ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
-                print("ViewModel Refresh Lyrics: New color \(backgroundColor) from fallback artwork saved for track \(currentlyPlaying)")
-            }
+    private func saveColor(_ color: Int32, for trackID: String) {
+        ColorDataService.saveColorToCoreData(trackID: trackID, songColor: color)
+        if let albumColorID = currentColorMetadata?.colorID {
+            ColorDataService.saveColorToCoreData(trackID: albumColorID, songColor: color)
         }
+    }
+
+    /// Saves the lyric provider's colour (only Spotify has one) and shows the current background.
+    func callColorDataServiceOnLyricColorOrArtwork(colorData: Int32?) {
+        if let currentlyPlaying, let colorData {
+            saveColor(colorData, for: currentlyPlaying)
+        }
+        setBackgroundColor()
     }
     
     // Run only on first 2.1 run. Strips whitespace from saved lyrics, and extends final timestamp to prevent karaoke mode racecondition (as well as song on loop race condition)
@@ -1000,32 +1016,28 @@ import MediaRemoteAdapter
         guard let currentlyPlaying else {
             return
         }
-        let fetchRequest: NSFetchRequest<IDToColor> = IDToColor.fetchRequest()
-        fetchRequest.predicate = NSPredicate(format: "id == %@", currentlyPlaying) // Replace trackID with the desired value
+        currentBackground = backgroundColor(for: currentlyPlaying).map(intToRGB)
+    }
 
-        do {
-            let results = try coreDataContainer.viewContext.fetch(fetchRequest)
-            if let idToColor = results.first {
-                self.currentBackground = intToRGB(idToColor.songColor)
-            } else {
-                self.currentBackground = nil
-            }
-        } catch {
-            print("Error fetching SongObject:", error)
+    /// One colour per album: the album's stored colour, else this track's, else one from its artwork.
+    private func backgroundColor(for trackID: String) -> Int32? {
+        if let albumColorID = currentColorMetadata?.colorID,
+           let albumColor = ColorDataService.storedColor(for: albumColorID), albumColor.hasSpotifyLikeLuminance {
+            return albumColor
         }
-    }
-    
-    func handleSpotifyNoLyricsFallback() {
-        // We know Spotify won’t give us a color for this track
-        guard let currentlyPlaying else { return }
-        
-        guard let colorInt = (fallbackArtworkForCurrentTrack ?? artworkImage)?.findWhiteTextLegibleMostSaturatedDominantColor() else {
-            return
+        let trackColor = ColorDataService.storedColor(for: trackID)
+        if let trackColor, trackColor.hasSpotifyLikeLuminance {
+            saveColor(trackColor, for: trackID)
+            return trackColor
         }
-        
-        ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: colorInt)
-        currentBackground = intToRGB(colorInt)
+        if let generated = artworkForCurrentTrack?.findSpotifyLikeBackgroundColor() {
+            saveColor(generated, for: trackID)
+            return generated
+        }
+        // An outdated colour beats none while the artwork is still loading
+        return trackColor
     }
+
     #endif
     
     func fetchLyrics(for trackID: String, _ trackName: String, checkCoreDataFirst: Bool) async throws -> [LyricLine] {

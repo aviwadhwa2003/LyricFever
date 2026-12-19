@@ -17,6 +17,9 @@ class SpotifyPlayer: @MainActor Player {
     var albumName: String? {
         spotifyScript?.currentTrack?.album
     }
+    var albumArtistName: String? {
+        spotifyScript?.currentTrack?.albumArtist
+    }
     var artistName: String? {
         spotifyScript?.currentTrack?.artist
     }
