@@ -70,6 +70,15 @@ Please open a GitHub issue request to translate to more languages. Thank you ver
 - [lcandy2](https://github.com/lcandy2) For their [pull request](https://github.com/aviwad/LyricFever/pull/68)
 - [NoobZang](https://github.com/NoobZang) For their [pull request](https://github.com/aviwadhwa2003/LyricFever/pull/186/)
 
+## Building
+The Amplitude analytics key is kept out of git. Before building, create it from the sample:
+
+```
+cp amplitudeKey.swift.example LyricFever/amplitudeKey.swift
+```
+
+Then put your own key in it (or leave the placeholder; analytics just won't go anywhere useful).
+
 ## Acknowledgements / Special Thanks
 - [Sparkle:](https://github.com/sparkle-project/Sparkle) For app updates
 - [Amplitude:](https://amplitude.com) For app analytics
@@ -84,6 +93,7 @@ Please open a GitHub issue request to translate to more languages. Thank you ver
 - fatbobman for ObservableDefaults
 - LyricsX/ddddxxx for their ChineseConversion class (SwiftlyOpenCC)
 - sindresorhus for KeyboardShortcuts
+- [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) by [Jonas van den Berg](https://github.com/ungive) (BSD-3-Clause), used to read what Apple Music is playing. Lyric Fever uses the [fork by MxIris](https://github.com/MxIris-LyricsX-Project/mediaremote-adapter), based on [ejbills' Swift package](https://github.com/ejbills/mediaremote-adapter)
 - [f728743](https://github.com/f728743) for the mesh gradient view.
 - [jayasme](https://github.com/jayasme/) for the [LRC Lyric Parser](https://github.com/jayasme/SpotlightLyrics) I used as a base
 - MusicBrainz & the CoverArtArchive projects for their MBID and Cover Art APIs (used for non-spotify / local files)
