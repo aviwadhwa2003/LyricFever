@@ -409,6 +409,37 @@ struct FullscreenView: View {
     /// is a strong ease-out (full speed at once, a long soft landing) over about a third of a second.
     static let lyricsToggleAnimation = Animation.timingCurve(0.25, 0.6, 0.3, 1, duration: 0.34)
 
+    @ViewBuilder func noLyrics(scale: CGFloat) -> some View {
+        VStack(spacing: 14) {
+            Text("No lyrics available")
+                .font(.system(size: max(15, 26 * scale), weight: .semibold))
+                .foregroundStyle(.white.opacity(0.5))
+                .multilineTextAlignment(.center)
+            VStack(spacing: 8) {
+                Button("Mark Song as Instrumental") {
+                    viewmodel.markCurrentSongInstrumental()
+                }
+                .disabled(viewmodel.currentlyPlaying == nil)
+                // Looks like the button above either way; the words and a checkmark say it's marked.
+                Button {
+                    viewmodel.setCurrentAlbumInstrumental(!viewmodel.isCurrentAlbumInstrumental)
+                } label: {
+                    if viewmodel.isCurrentAlbumInstrumental {
+                        HStack(spacing: 6) {
+                            Text("Album Marked as Instrumental")
+                            Image(systemName: "checkmark")
+                        }
+                    } else {
+                        Text("Mark Album as Instrumental")
+                    }
+                }
+                .help(viewmodel.isCurrentAlbumInstrumental ? "Click to unmark this album" : "")
+                .disabled(viewmodel.currentAlbumInstrumentalKey == nil)
+            }
+            .controlSize(.large)
+        }
+    }
+
     @ViewBuilder func lyrics(padding: CGFloat, scale: CGFloat) -> some View {
         let lyricsEmpty = viewmodel.currentlyPlayingLyrics.isEmpty
         ZStack {
@@ -450,14 +481,13 @@ struct FullscreenView: View {
             // revealing the already-positioned scroll view underneath.
             if lyricsEmpty {
                 if viewmodel.lyricsIsEmptyPostLoad && !viewmodel.isFetching {
-                    // Like Apple Music: a plain line, not a disabled button. It waits a moment before showing, so
-                    // the instant between one song and the next (when the old song's "no lyrics" is still set
-                    // while the saved lyrics load) never flashes it.
-                    Text("No lyrics available")
-                        .font(.system(size: max(15, 26 * scale), weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .multilineTextAlignment(.center)
-                        .transition(.opacity.animation(.easeIn(duration: 0.3).delay(0.6)))
+                    // Like Apple Music: a plain line, with the instrumental choices under it. It waits a moment
+                    // before showing, so the instant between one song and the next (when the old song's "no
+                    // lyrics" is still set while the saved lyrics load) never flashes it. It leaves at once.
+                    noLyrics(scale: scale)
+                        .transition(.asymmetric(
+                            insertion: .opacity.animation(.easeIn(duration: 0.3).delay(0.6)),
+                            removal: .identity))
                 } else {
                     ProgressView()
                         .transition(.opacity)
