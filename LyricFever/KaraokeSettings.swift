@@ -7,7 +7,6 @@
 
 import SwiftUI
 import AppKit
-import CompactSlider
 import FontPicker
 
 struct KaraokeSettingsView: View {
@@ -59,11 +58,10 @@ struct KaraokeSettingsView: View {
                 ColorPicker("Set a background color", selection: colorBinding, supportsOpacity: false)
             }
             Text("Opacity Level: \(Int(karaokeTransparency))%")
-            CompactSlider(value: $karaokeTransparency, in: 1...100, step: 5) {
+            Slider(value: $karaokeTransparency, in: 1...100, step: 5) {
                 Text("Opacity Level:")
-                Spacer()
-                Text("\(Int(karaokeTransparency))%")
             }
+            .labelsHidden()
             .frame(width: 300, height: 24)
             .padding(.bottom, 20)
             
@@ -83,7 +81,7 @@ struct KaraokeSettingsView: View {
                 viewmodel.userDefaultStorage.karaokeShowMultilingual = true
                 viewmodel.userDefaultStorage.karaokeLineMode = KaraokeLineMode.single.rawValue
                 viewmodel.userDefaultStorage.karaokeTransparency = 50
-                viewmodel.karaokeFont = NSFont.boldSystemFont(ofSize: 30)
+                viewmodel.karaokeFont = NSFont.systemFont(ofSize: 30, weight: .light)
 //                viewmodel.karaokeFontSize = 30
                 colorBinding.wrappedValue = Color(.sRGB, red: 0.98, green: 0.0, blue: 0.98)
                 

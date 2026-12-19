@@ -24,7 +24,7 @@ import MediaRemoteAdapter
     static let shared = ViewModel()
     
     // Apple Music Tahoe broken AppleScript workaround
-    let musicController = MediaController(bundleIdentifier: "com.apple.Music")
+    let musicController = MediaController(bundleIdentifiers: ["com.apple.Music"])
 //    var appleMusicUniqueIdentifier: String?
 
     var currentlyPlaying: String?
@@ -33,21 +33,17 @@ import MediaRemoteAdapter
     var isStopped = false
     
     var artworkImage: NSImage?
+    // The track `artworkImage` was fetched for when it came from a fallback (a local file's embedded
+    // cover or MusicBrainz) instead of the player. Colours are only derived from fallback artwork that
+    // matches the current track, so the previous track's artwork can't tint this one.
+    @ObservationIgnored var fallbackArtworkTrackID: String?
     var currentArtworkURL: URL?
 
     var duration: Int = 0
     var currentTime = CurrentTimeWithStoredDate(currentTime: 0)
     
-    var formattedCurrentTime: String {
-        let baseTime = currentTime.currentTime
-        let totalSeconds = Int(baseTime) / 1000
-        let formatter = DateComponentsFormatter()
-        formatter.allowedUnits = [.minute, .second]
-        formatter.zeroFormattingBehavior = [.pad]
-        return formatter.string(from: TimeInterval(totalSeconds)) ?? "0:00"
-    }
     private func initAppleMusicWorkaround() {
-        musicController.onTrackInfoReceived = { data in
+        musicController.onTrackInfoReceived = { data, _ in
             print("Track info received")
             Task { @MainActor in
 //                if self.appleMusicUniqueIdentifier == data.payload.uniqueIdentifier {
@@ -59,14 +55,11 @@ import MediaRemoteAdapter
                 guard self.currentPlayer == .appleMusic else {
                     return
                 }
-                guard let artwork = data?.payload.artwork else {
+                guard let artwork = data?.artwork else {
                     if self.currentlyPlaying == nil {
                         self.artworkImage = nil
                     }
                     print("Apple Music Artwork Workaround: Ignoring No Artwork")
-                    return
-                }
-                guard data?.payload.applicationName == "Music" else {
                     return
                 }
                 self.artworkImage = artwork
@@ -76,12 +69,18 @@ import MediaRemoteAdapter
         musicController.startListening()
     }
     
+    // The lyric updater only reassigns `currentTime` when it actually checks (e.g. advancing
+    // to the next lyric line), not every second, so between checks this extrapolates forward
+    // from that last known (value, captured-at-date) pair using wall-clock time elapsed since.
+    // Only valid while actually playing: paused, there's no further progress to extrapolate, so
+    // this returns the frozen stored value as-is rather than drifting it forward.
+    func currentTimeValue(for date: Date) -> TimeInterval {
+        guard isPlaying else { return currentTime.currentTime }
+        return currentTime.adjustedCurrentTime(for: date)
+    }
+
     func formattedCurrentTime(for date: Date) -> String {
-        let baseTime = currentTime.currentTime
-        let delta = date.timeIntervalSince(currentTime.storedDate)
-//        print("Formatted Current Time: delta is \(delta)")
-        let totalSeconds = Int((baseTime + delta) / 1000)
-//        print("total seconds should be \(totalSeconds)")
+        let totalSeconds = Int(currentTimeValue(for: date) / 1000)
         let formatter = DateComponentsFormatter()
         formatter.allowedUnits = [.minute, .second]
         formatter.zeroFormattingBehavior = [.pad]
@@ -119,6 +118,18 @@ import MediaRemoteAdapter
         #endif
     }
     
+    // Spotify toggles playback via a ScriptingBridge call, a blocking round trip to the other app.
+    // The real `isPlaying` only updates once Spotify posts its own "player state changed"
+    // notification back to us, which made the pause button visibly lag behind the click. Flip the
+    // flag optimistically here so the icon updates instantly; the real notification
+    // (spotifyPlaybackDidChange) corrects it moments later if the toggle didn't go through.
+    func togglePlayback() {
+        if currentPlayer == .spotify {
+            isPlaying.toggle()
+        }
+        currentPlayerInstance.togglePlayback()
+    }
+
     #if os(macOS)
     var translationSessionConfig: TranslationSession.Configuration?
     #endif
@@ -147,7 +158,8 @@ import MediaRemoteAdapter
 
     var displayKaraoke: Bool {
         get {
-            showLyrics && isPlaying && userDefaultStorage.karaoke && !karaokeModeHovering && karaokeHasContent
+            let hiddenByFullscreen = fullscreen && fullscreenOnActiveSpace && karaokeScreen != nil && karaokeScreen == fullscreenScreen
+            return showLyrics && isPlaying && userDefaultStorage.karaoke && !karaokeModeHovering && karaokeHasContent && !hiddenByFullscreen
         }
         set {
 
@@ -174,6 +186,17 @@ import MediaRemoteAdapter
         }
         return isBeforeFirstLyric && !currentlyPlayingLyrics.isEmpty
     }
+
+    // Which screen the karaoke panel and fullscreen window currently sit on, kept in sync by
+    // FloatingPanel and the fullscreen Window's NSWindow.didChangeScreenNotification observers,
+    // so displayKaraoke can hide karaoke mode only when both share a monitor. fullscreenOnActiveSpace
+    // also has to be tracked separately: a fullscreen window keeps its NSScreen even when the user
+    // swipes to a different (non-fullscreen) Space on that same monitor, so screen equality alone
+    // would keep karaoke hidden after swiping away from the fullscreen Space.
+    var karaokeScreen: NSScreen?
+    var fullscreenScreen: NSScreen?
+    var fullscreenOnActiveSpace: Bool = false
+    @ObservationIgnored var fullscreenObserverTokens: [NSObjectProtocol] = []
     var displayFullscreen: Bool {
         get {
             fullscreen
@@ -199,7 +222,19 @@ import MediaRemoteAdapter
     // Set by lyricUpdater once it has actually placed us before the first line. A nil index alone
     // can't say that: it also covers "we haven't worked out the position yet". See karaokeHasContent.
     var isBeforeFirstLyric = false
-    var isPlaying: Bool = false
+    var isPlaying: Bool = false {
+        didSet {
+            // currentTime is only re-anchored by the lyric updater (once per lyric line), so
+            // pausing/resuming needs to re-anchor it here: on pause, freeze at the extrapolated
+            // position instead of snapping back to the last line's anchor; on resume, restart the
+            // wall-clock from now so the paused duration isn't extrapolated as playback.
+            if oldValue && !isPlaying {
+                currentTime = CurrentTimeWithStoredDate(currentTime: currentTime.adjustedCurrentTime(for: Date()))
+            } else if !oldValue && isPlaying {
+                currentTime = CurrentTimeWithStoredDate(currentTime: currentTime.currentTime)
+            }
+        }
+    }
     var romanizedLyrics: [String] = []
     var chineseConversionLyrics: [String] = []
     var translatedLyric: [String] = []
@@ -253,6 +288,11 @@ import MediaRemoteAdapter
     // Delayed variable to hook onto for fullscreen (whether to display lyrics or not)
     // Prevents flickering that occurs when we directly bind to currentlyPlayingLyrics.isEmpty()
     var lyricsIsEmptyPostLoad: Bool = true
+
+    // Errors thrown by individual providers during the most recent automatic lyric fetch
+    // (not "no lyrics found", which isn't an error, just an empty, successful result).
+    // Surfaced in the menubar window so failures aren't only visible in the console.
+    var networkFetchErrors: [String] = []
     
     #if os(macOS)
     // UI element used to hide if karaokeModeHoveringSetting is true
@@ -292,13 +332,17 @@ import MediaRemoteAdapter
     var spotifyLyricProvider = SpotifyLyricProvider()
     var lRCLyricProvider = LRCLIBLyricProvider()
     var netEaseLyricProvider = NetEaseLyricProvider()
+    var kugouLyricProvider = KugouLyricProvider()
+    var qqMusicLyricProvider = QQMusicLyricProvider()
+    var spicyLyricsProvider = SpicyLyricsProvider()
+    var petitLyricsProvider = PetitLyricsProvider()
     #if os(macOS)
     var localFileUploadProvider = LocalFileUploadProvider()
     #endif
-    @ObservationIgnored lazy var allNetworkLyricProviders: [LyricProvider] = [spotifyLyricProvider, lRCLyricProvider, netEaseLyricProvider]
+    @ObservationIgnored lazy var allNetworkLyricProviders: [LyricProvider] = [spotifyLyricProvider, spicyLyricsProvider, lRCLyricProvider, netEaseLyricProvider, kugouLyricProvider, qqMusicLyricProvider, petitLyricsProvider]
     
     // custom order because LRCLIB is tweaking for the time being
-    @ObservationIgnored lazy var allNetworkLyricProvidersForSearch: [LyricProvider] = [spotifyLyricProvider, netEaseLyricProvider, lRCLyricProvider]
+    @ObservationIgnored lazy var allNetworkLyricProvidersForSearch: [LyricProvider] = [spotifyLyricProvider, spicyLyricsProvider, netEaseLyricProvider, lRCLyricProvider, kugouLyricProvider, qqMusicLyricProvider, petitLyricsProvider]
     
     var isFirstFetch = true
     
@@ -314,7 +358,7 @@ import MediaRemoteAdapter
         if let karaokeFontName, karaokeFontSize != 0, let ourKaraokeFont = NSFont(name: karaokeFontName, size: karaokeFontSize) {
             karaokeFont = ourKaraokeFont
         } else {
-            karaokeFont = NSFont.boldSystemFont(ofSize: 30)
+            karaokeFont = NSFont.systemFont(ofSize: 30, weight: .light)
         }
         #endif
         
@@ -383,13 +427,24 @@ import MediaRemoteAdapter
     
     @MainActor
     func fetchAllNetworkLyrics() async -> NetworkFetchReturn {
+        networkFetchErrors = []
         guard let currentlyPlaying, let currentlyPlayingName else {
             return NetworkFetchReturn(lyrics: [], colorData: nil)
         }
         for networkLyricProvider in allNetworkLyricProviders {
+            // The fetch can be cancelled mid-search (e.g. the song or album was just marked instrumental)
+            if Task.isCancelled {
+                print("FetchAllNetworkLyrics: cancelled, stopping before \(networkLyricProvider.providerName)")
+                return NetworkFetchReturn(lyrics: [], colorData: nil)
+            }
             do {
                 print("FetchAllNetworkLyrics: fetching from \(networkLyricProvider.providerName)")
                 let lyrics = try await networkLyricProvider.fetchNetworkLyrics(trackName: currentlyPlayingName, trackID: currentlyPlaying, currentlyPlayingArtist: currentlyPlayingArtist, currentAlbumName: currentAlbumName)
+                // Don't save lyrics for a search that was cancelled while the provider was answering
+                if Task.isCancelled {
+                    print("FetchAllNetworkLyrics: cancelled, discarding the result from \(networkLyricProvider.providerName)")
+                    return NetworkFetchReturn(lyrics: [], colorData: nil)
+                }
                 if !lyrics.lyrics.isEmpty {
                     amplitude.track(eventType: "\(networkLyricProvider.providerName) Fetch")
                     print("FetchAllNetworkLyrics: returning lyrics from \(networkLyricProvider.providerName)")
@@ -403,8 +458,21 @@ import MediaRemoteAdapter
                 } else {
                     print("FetchAllNetworkLyrics: no lyrics from \(networkLyricProvider.providerName)")
                 }
+            } catch SpotifyLyricError.isLocalFile {
+                // Local files (added from the user's own disk, not Spotify's catalog) can
+                // never have Spotify-hosted lyrics or color. That's expected, not an error, so
+                // it doesn't go in networkFetchErrors. But color still needs the same
+                // fallback the "valid response, no lyrics" branch above gets, since otherwise
+                // this throw would skip it entirely and local files would never get a color.
+                print("FetchAllNetworkLyrics: \(networkLyricProvider.providerName) track is a local file; running no-lyrics color/artwork fallback")
+                handleSpotifyNoLyricsFallback()
             } catch {
+                // A cancelled request throws too; that's not a provider failure worth listing
+                if Task.isCancelled {
+                    return NetworkFetchReturn(lyrics: [], colorData: nil)
+                }
                 print("Caught exception on \(networkLyricProvider.providerName): \(error)")
+                networkFetchErrors.append("\(networkLyricProvider.providerName): \(error.localizedDescription)")
             }
         }
         return NetworkFetchReturn(lyrics: [], colorData: nil)
@@ -442,6 +510,26 @@ import MediaRemoteAdapter
 //        callColorDataServiceOnLyricColorOrArtwork(colorData: finalLyrics.colorData)
     }
     
+    private var fallbackArtworkForCurrentTrack: NSImage? {
+        guard let artworkImage, let fallbackArtworkTrackID, fallbackArtworkTrackID == currentlyPlaying else {
+            return nil
+        }
+        return artworkImage
+    }
+
+    /// For tracks whose lyrics came without a colour (non-Spotify providers, local files), derive one from
+    /// the fallback artwork. Called when that artwork arrives, which can be after the lyrics did.
+    func applyFallbackArtworkColorIfMissing() {
+        guard let currentlyPlaying,
+              ColorDataService.storedColor(for: currentlyPlaying) == nil,
+              let colorInt = fallbackArtworkForCurrentTrack?.findWhiteTextLegibleMostSaturatedDominantColor() else {
+            return
+        }
+        ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: colorInt)
+        currentBackground = intToRGB(colorInt)
+        print("ViewModel: colour \(colorInt) generated from fallback artwork for track \(currentlyPlaying)")
+    }
+
     func callColorDataServiceOnLyricColorOrArtwork(colorData: Int32?) {
         if currentPlayer == .appleMusic {
             if let currentlyPlaying, let backgroundColor = artworkImage?.findWhiteTextLegibleMostSaturatedDominantColor() {
@@ -452,6 +540,10 @@ import MediaRemoteAdapter
             if let currentlyPlaying, let backgroundColor = colorData {
                 ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
                 print("ViewModel Refresh Lyrics: New color \(backgroundColor) saved for track \(currentlyPlaying)")
+            } else if let currentlyPlaying, let backgroundColor = fallbackArtworkForCurrentTrack?.findWhiteTextLegibleMostSaturatedDominantColor() {
+                // The lyric provider had no colour (only Spotify supplies one): use the artwork's
+                ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
+                print("ViewModel Refresh Lyrics: New color \(backgroundColor) from fallback artwork saved for track \(currentlyPlaying)")
             }
         }
     }
@@ -627,6 +719,14 @@ import MediaRemoteAdapter
      UserDefaults.standard.set(Double(karaokeFont.pointSize), forKey: "karaokeFontSize")
     }
     
+    // Playback-state notifications fire on pause/resume/seek/track change, which are exactly the
+    // moments the extrapolated currentTime can be wrong (the lyric updater only re-anchors it once
+    // per lyric line), so take a fresh reading from the player itself.
+    private func reanchorCurrentTimeFromPlayer() {
+        guard let livePosition = currentPlayerInstance.currentTime else { return }
+        currentTime = CurrentTimeWithStoredDate(currentTime: livePosition)
+    }
+
     func appleMusicPlaybackDidChange(_ notification: Notification) {
         guard currentPlayer == .appleMusic else {
             return
@@ -639,6 +739,7 @@ import MediaRemoteAdapter
             isPlaying = false
             // manually cancels the lyric-updater task bc media is paused
         }
+        reanchorCurrentTimeFromPlayer()
         let currentlyPlayingName = (notification.userInfo?["Name"] as? String)
         guard let currentlyPlayingName else {
             self.currentlyPlayingName = nil
@@ -681,6 +782,7 @@ import MediaRemoteAdapter
             isPlaying = false
             // manually cancels the lyric-updater task bc media is paused
         }
+        reanchorCurrentTimeFromPlayer()
         print(notification.userInfo?["Track ID"] as? String)
         let currentlyPlaying = (notification.userInfo?["Track ID"] as? String)?.spotifyProcessedUrl()
         let currentlyPlayingName = (notification.userInfo?["Name"] as? String)
@@ -745,7 +847,16 @@ import MediaRemoteAdapter
                     currentlyPlayingArtist = currentArtistName
                     self.duration = duration
                     self.currentAlbumName = currentAlbumName
-                    self.currentTime = CurrentTimeWithStoredDate(currentTime: 0)
+                    // This runs every time the menubar dropdown opens (onAppear), not just on a
+                    // genuinely new track, so hardcoding 0 here zeroed the progress bar's anchor
+                    // on every reopen. That only went unnoticed before because the lyric
+                    // updater's next tick quickly overwrote it; past the last lyric line (where
+                    // that updater has stopped) nothing corrects it again and it stuck at 0.
+                    // Reading Spotify's live position keeps it right for both a new track
+                    // (naturally ~0) and reopening mid-song.
+                    if let livePosition = spotifyPlayer.currentTime {
+                        self.currentTime = CurrentTimeWithStoredDate(currentTime: livePosition)
+                    }
                     print(currentTrack)
                 }
         }
@@ -961,7 +1072,7 @@ import MediaRemoteAdapter
         // We know Spotify won’t give us a color for this track
         guard let currentlyPlaying else { return }
         
-        guard let colorInt = artworkImage?.findWhiteTextLegibleMostSaturatedDominantColor() else {
+        guard let colorInt = (fallbackArtworkForCurrentTrack ?? artworkImage)?.findWhiteTextLegibleMostSaturatedDominantColor() else {
             return
         }
         
@@ -984,11 +1095,17 @@ import MediaRemoteAdapter
             }
             return lyrics
         } else {
+            // Automatic fetches skip instrumental albums; a manual refresh (checkCoreDataFirst == false) still goes out
+            if checkCoreDataFirst, isCurrentAlbumInstrumental {
+                print("ViewModel FetchLyrics: album is marked instrumental, skipping network fetch for \(trackName)")
+                return []
+            }
             print("ViewModel FetchLyrics: no lyrics from core data, going to download from internet \(trackID) \(trackName)")
             print("ViewModel FetchLyrics: isFetching set to true")
             isFetching = true
             
             var networkLyrics: NetworkFetchReturn = await fetchAllNetworkLyrics()
+            try Task.checkCancellation()
             
             // verify non-stale trackID
             if initiatingTrackID != self.currentlyPlaying {
@@ -1033,14 +1150,79 @@ import MediaRemoteAdapter
             object?.lyricsTimestamps.removeAll()
             object?.lyricsWords.removeAll()
             try coreDataContainer.viewContext.save()
-            currentlyPlayingLyricsIndex = nil
-            currentlyPlayingLyrics = []
-            translatedLyric = []
-            romanizedLyrics = []
-            chineseConversionLyrics = []
-            lyricsIsEmptyPostLoad = true
+            clearDisplayedLyrics()
         } catch {
             print("Error deleting data: \(error)")
+        }
+    }
+
+    private func clearDisplayedLyrics() {
+        currentlyPlayingLyricsIndex = nil
+        isBeforeFirstLyric = false
+        currentlyPlayingLyrics = []
+        translatedLyric = []
+        romanizedLyrics = []
+        chineseConversionLyrics = []
+        lyricsIsEmptyPostLoad = true
+    }
+
+    // MARK: Instrumental tracks
+
+    // An instrumental song is saved the way a deleted one is (a saved song with no lyric lines), so
+    // it's found in Core Data and no provider is ever asked for it. Unlike deleteLyric, this creates
+    // the saved song when none exists yet (e.g. lyrics were never found).
+    func markCurrentSongInstrumental() {
+        guard let trackID = currentlyPlaying, let trackName = currentlyPlayingName else { return }
+        // Stop any lyric search that's still running for this song, right now
+        currentFetchTask?.cancel()
+        isFetching = false
+        do {
+            let fetchRequest: NSFetchRequest<SongObject> = SongObject.fetchRequest()
+            fetchRequest.predicate = NSPredicate(format: "id == %@", trackID)
+            if let object = try coreDataContainer.viewContext.fetch(fetchRequest).first {
+                object.lyricsTimestamps.removeAll()
+                object.lyricsWords.removeAll()
+            } else {
+                let _ = SongObject(from: [], with: coreDataContainer.viewContext, trackID: trackID, trackName: trackName)
+            }
+            try coreDataContainer.viewContext.save()
+            print("Instrumental: marked \(trackName) (\(trackID)) as instrumental")
+            clearDisplayedLyrics()
+        } catch {
+            print("Error marking song as instrumental: \(error)")
+        }
+    }
+
+    // Albums marked instrumental, as "artist|album" (lowercased). Songs on them skip every lyric
+    // provider unless the user explicitly refreshes. Kept in UserDefaults rather than Core Data so
+    // it needs no model change.
+    var instrumentalAlbums: [String] = UserDefaults.standard.stringArray(forKey: "instrumentalAlbums") ?? [] {
+        didSet {
+            UserDefaults.standard.set(instrumentalAlbums, forKey: "instrumentalAlbums")
+        }
+    }
+
+    var currentAlbumInstrumentalKey: String? {
+        guard let artist = currentlyPlayingArtist, let album = currentAlbumName, !artist.isEmpty, !album.isEmpty else {
+            return nil
+        }
+        return "\(artist.lowercased())|\(album.lowercased())"
+    }
+
+    var isCurrentAlbumInstrumental: Bool {
+        guard let key = currentAlbumInstrumentalKey else { return false }
+        return instrumentalAlbums.contains(key)
+    }
+
+    func setCurrentAlbumInstrumental(_ isInstrumental: Bool) {
+        guard let key = currentAlbumInstrumentalKey else { return }
+        if isInstrumental {
+            if !instrumentalAlbums.contains(key) {
+                instrumentalAlbums.append(key)
+            }
+            markCurrentSongInstrumental()
+        } else {
+            instrumentalAlbums.removeAll { $0 == key }
         }
     }
     

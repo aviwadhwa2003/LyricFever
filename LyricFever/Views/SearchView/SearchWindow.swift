@@ -139,9 +139,14 @@ struct SearchWindow: View {
         for lyricProvider in viewmodel.allNetworkLyricProvidersForSearch {
             if Task.isCancelled { return }
             currentProvider = lyricProvider.providerName
-            let results = try await lyricProvider.search(trackName: trackName, artistName: artistName)
-            if Task.isCancelled { return }
-            searchResults.append(contentsOf: results)
+            // One provider failing (e.g. timing out) must not stop the rest from being searched.
+            do {
+                let results = try await lyricProvider.search(trackName: trackName, artistName: artistName)
+                if Task.isCancelled { return }
+                searchResults.append(contentsOf: results)
+            } catch {
+                print("Search: \(lyricProvider.providerName) failed, continuing with the next provider: \(error)")
+            }
         }
     }
     

@@ -16,6 +16,7 @@ class LRCLIBLyricProvider: LyricProvider {
     init() {
 //        LRCLIBUserAgentConfig.httpAdditionalHeaders = ["User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_6_1) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15"]
         LRCLIBUserAgentConfig.httpAdditionalHeaders = ["User-Agent": "Lyric Fever v3.3 (https://github.com/aviwad/LyricFever)"]
+        LRCLIBUserAgentConfig.applyLyricProviderTimeouts()
         LRCLIBUserAgentSession = URLSession(configuration: LRCLIBUserAgentConfig)
     }
     
@@ -34,6 +35,16 @@ class LRCLIBLyricProvider: LyricProvider {
         print("LRCLIB /api/get: \(url.absoluteString)")
         let req = URLRequest(url: url)
         let urlResponseAndData = try await LRCLIBUserAgentSession.data(for: req)
+        // LRCLIB answers 404 with a `{"name":"TrackNotFound",...}` body (no `id`), which is just
+        // "no lyrics for this track", not a decoding failure.
+        let statusCode = (urlResponseAndData.1 as? HTTPURLResponse)?.statusCode
+        if statusCode == 404 {
+            print("LRCLIB: no lyrics found for this track (404)")
+            return NetworkFetchReturn(lyrics: [], colorData: nil)
+        }
+        guard statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
         let lrcLyrics = try JSONDecoder().decode(LRCLIBLyrics.self, from: urlResponseAndData.0)
         return NetworkFetchReturn(lyrics: lrcLyrics.lyrics, colorData: nil)
     }
@@ -65,6 +76,13 @@ class LRCLIBLyricProvider: LyricProvider {
         let req = URLRequest(url: url)
         print("The request is \(req)")
         let urlResponseAndData = try await LRCLIBUserAgentSession.data(for: req)
+        let statusCode = (urlResponseAndData.1 as? HTTPURLResponse)?.statusCode
+        if statusCode == 404 {
+            return []
+        }
+        guard statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
         let lrcLyrics = try JSONDecoder().decode(PluralLRCLIBLyrics.self, from: urlResponseAndData.0)
         print("lrc downloaded")
         var results: [SongResult] = []

@@ -66,7 +66,18 @@ Please open a GitHub issue request to translate to more languages. Thank you ver
 ## Other Contributors
 - [InTheManXG](https://github.com/InTheManXG) for Simplified Chinese translations
 - ARui-tw for traditional chinese translations
+- [Salman Navroz](https://github.com/salnav) For their [pull request](https://github.com/aviwad/LyricFever/pull/184) rewriting the search window results in AppKit
 - [lcandy2](https://github.com/lcandy2) For their [pull request](https://github.com/aviwad/LyricFever/pull/68)
+- [NoobZang](https://github.com/NoobZang) For their [pull request](https://github.com/aviwadhwa2003/LyricFever/pull/186/)
+
+## Building
+The Amplitude analytics key is kept out of git. Before building, create it from the sample:
+
+```
+cp amplitudeKey.swift.example LyricFever/amplitudeKey.swift
+```
+
+Then put your own key in it (or leave the placeholder; analytics just won't go anywhere useful).
 
 ## Acknowledgements / Special Thanks
 - [Sparkle:](https://github.com/sparkle-project/Sparkle) For app updates
@@ -78,14 +89,17 @@ Please open a GitHub issue request to translate to more languages. Thank you ver
 - autozimu for https://github.com/autozimu/StringMetric.swift, used to determine how similar NetEase search results are from search query
 - [tranxuanthang](https://github.com/tranxuanthang) for [LRCLIB](https://lrclib.net), an open source Lyric library. Used when Spotify fails.
 - NetEase for their Lyrics, used when LRCLIB and Spotify fail.
+- [Yams:](https://github.com/jpsim/Yams) by JP Simard (MIT), used to read LRCLIB's word-timed Lyricsfile (YAML) lyrics
 - fatbobman for ObservableDefaults
-- https://neteasecloudmusicapi-ten-wine.vercel.app for their NetEase API
 - LyricsX/ddddxxx for their ChineseConversion class (SwiftlyOpenCC)
 - sindresorhus for KeyboardShortcuts
+- [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) by [Jonas van den Berg](https://github.com/ungive) (BSD-3-Clause), used to read what Apple Music is playing. Lyric Fever uses the [fork by MxIris](https://github.com/MxIris-LyricsX-Project/mediaremote-adapter), based on [ejbills' Swift package](https://github.com/ejbills/mediaremote-adapter)
 - [f728743](https://github.com/f728743) for the mesh gradient view.
 - [jayasme](https://github.com/jayasme/) for the [LRC Lyric Parser](https://github.com/jayasme/SpotlightLyrics) I used as a base
 - MusicBrainz & the CoverArtArchive projects for their MBID and Cover Art APIs (used for non-spotify / local files)
-- LyricsX/MxIris for their Spotify TOTP fix and NetEase lyric provider
+- LyricsX/MxIris for their Spotify TOTP fix and NetEase lyric provider. `NetEaseEapiClient.swift` is adapted from [LyricsKit](https://github.com/MxIris-LyricsX-Project/LyricsKit) and remains under the [MPL-2.0](https://mozilla.org/MPL/2.0/); the rest of the project is MIT.
+- [jkbhuan/qrc2lrc](https://github.com/jkbhuan/qrc2lrc) (MIT) for the QQMusic QRC decryption algorithm, which in turn credits WXRIW/QQMusicDecoder and L-1124/QQMusicApi. Kugou and QQMusic provider files adapted from LyricsKit are likewise under the MPL-2.0.
 - [Mecab-Swift](https://github.com/shinjukunian/Mecab-Swift) by [shinjukunian](https://github.com/shinjukunian) for the excellent Japanese Romanization 
 - Christian Selig for his efficient image color averaging technique
+- NoobZang for 
 - Various StackOverflow snippets

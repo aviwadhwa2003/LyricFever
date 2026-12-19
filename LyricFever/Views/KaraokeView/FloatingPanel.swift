@@ -107,8 +107,18 @@ class FloatingPanel<Content: View>: NSPanel {
 //        contentView = glassview
         contentView = hostingview
         hasShadow = false
+
+        NotificationCenter.default.addObserver(self, selector: #selector(syncScreenToViewModel), name: NSWindow.didChangeScreenNotification, object: self)
     }
-    
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func syncScreenToViewModel() {
+        ViewModel.shared.karaokeScreen = self.screen
+    }
+
     override func resignMain() {
         super.resignMain()
     }

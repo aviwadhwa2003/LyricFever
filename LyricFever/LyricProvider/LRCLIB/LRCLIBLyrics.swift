@@ -8,7 +8,7 @@
 import Foundation
 
 
-struct LRCLIBLyrics: Codable {
+struct LRCLIBLyrics: Decodable {
     let id: Int
     let name, trackName, artistName, albumName: String
     let duration: Double
@@ -26,6 +26,7 @@ struct LRCLIBLyrics: Codable {
         case instrumental
         case plainLyrics
         case syncedLyrics
+        case lyricsfile
 //        case lyrics
     }
     
@@ -60,14 +61,24 @@ struct LRCLIBLyrics: Codable {
         self.albumName = try container.decode(String.self, forKey: .albumName)
         self.duration = try container.decode(Double.self, forKey: .duration)
         self.instrumental = try container.decode(Bool.self, forKey: .instrumental)
+        // Either can be null, e.g. for plain-only entries.
+        self.plainLyrics = try container.decodeIfPresent(String.self, forKey: .plainLyrics) ?? ""
+        self.syncedLyrics = try container.decodeIfPresent(String.self, forKey: .syncedLyrics) ?? ""
         if instrumental {
-            self.plainLyrics = ""
-            self.syncedLyrics = ""
             self.lyrics = []
         } else {
-            self.plainLyrics = try container.decode(String.self, forKey: .plainLyrics)
-            self.syncedLyrics = try container.decode(String.self, forKey: .syncedLyrics)
-            self.lyrics = LRCLIBLyrics.decodeLyrics(input: syncedLyrics)
+            // [word-sync] Prefer the Lyricsfile when it has word timings (or is all we have),
+            // otherwise keep using the LRC.
+            let lyricsfile = try container.decodeIfPresent(String.self, forKey: .lyricsfile)
+            let fileLyrics = lyricsfile.flatMap { LRCLIBLyricsfile.decodeLyrics(input: $0) } ?? []
+            let wordSyncedLineCount = fileLyrics.filter { $0.wordTimings != nil }.count
+            if wordSyncedLineCount > 0 || syncedLyrics.isEmpty {
+                print("LRCLIB: using Lyricsfile for \(trackName) (\(wordSyncedLineCount)/\(fileLyrics.count) lines word-synced)")
+                self.lyrics = fileLyrics
+            } else {
+                print("LRCLIB: no word timings for \(trackName) (lyricsfile \(lyricsfile == nil ? "absent" : "has no word timings")), using line-synced LRC")
+                self.lyrics = LRCLIBLyrics.decodeLyrics(input: syncedLyrics)
+            }
         }
 //        self.lyrics = try container.decode([LyricLine].self, forKey: .lyrics)
     }
