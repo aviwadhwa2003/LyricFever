@@ -49,14 +49,19 @@ struct KaraokeView: View {
             Text(verbatim: currentWords(for: currentlyPlayingLyricsIndex))
                 
 //            Text(verbatim: viewmodel.romanizedLyrics.isEmpty ? viewmodel.currentlyPlayingLyrics[currentlyPlayingLyricsIndex].words : viewmodel.romanizedLyrics[currentlyPlayingLyricsIndex])
-            Text(verbatim: viewmodel.translatedLyric[currentlyPlayingLyricsIndex])
+            Text(verbatim: translatedText(for: currentlyPlayingLyricsIndex))
                 .font(.custom(viewmodel.karaokeFont.fontName, size: 0.9*(viewmodel.karaokeFont.pointSize)))
                 .opacity(0.85)
         }
     }
     
     func originalAndTranslationAreDifferent(for currentlyPlayingLyricsIndex: Int) -> Bool {
-        viewmodel.currentlyPlayingLyrics[currentlyPlayingLyricsIndex].words != viewmodel.translatedLyric[currentlyPlayingLyricsIndex]
+        translationSourceText(for: viewmodel.currentlyPlayingLyrics[currentlyPlayingLyricsIndex].words) != viewmodel.translatedLyric[currentlyPlayingLyricsIndex]
+    }
+
+    /// The translation of the main text, with the line's untranslated aside put back around it.
+    func translatedText(for index: Int) -> String {
+        translationWithAside(of: viewmodel.currentlyPlayingLyrics[index].words, translatedMain: viewmodel.translatedLyric[index])
     }
     
     @ViewBuilder
@@ -67,7 +72,7 @@ struct KaraokeView: View {
                     multilingualView(currentlyPlayingLyricsIndex)
                 }
                 else {
-                    Text(verbatim: viewmodel.translatedLyric[currentlyPlayingLyricsIndex])
+                    Text(verbatim: translatedText(for: currentlyPlayingLyricsIndex))
                 }
             } else {
                 if !viewmodel.romanizedLyrics.isEmpty {
