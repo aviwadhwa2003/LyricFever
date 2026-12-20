@@ -119,7 +119,9 @@ struct FullscreenView: View {
             Button { viewmodel.togglePlayback() } label: {
                 Image(systemName: viewmodel.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 36 * iconScale))
-                    .frame(width: 40 * iconScale)
+                    // A fixed height too: while one symbol replaces the other its own height shifts by half a
+                    // point, which moved the progress bar above in the portrait layout.
+                    .frame(width: 40 * iconScale, height: 36 * iconScale)
                     .contentTransition(.symbolEffect(.replace, options: .speed(2)))
             }
             .onHover { currentHover = $0 ? .playpause : .none }

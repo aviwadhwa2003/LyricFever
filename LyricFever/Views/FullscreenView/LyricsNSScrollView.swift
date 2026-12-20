@@ -433,6 +433,7 @@ class LyricCellView: NSView {
     func configure(primaryText: String, translationText: String?,
                    isCurrentLine: Bool, isLastLine: Bool, isPastLine: Bool,
                    blurRadius: CGFloat, animationDelay: Double = 0,
+                   blursWithScroll: Bool = false,
                    skipAnimations: Bool = false,
                    wordTimings: [LyricWord]? = nil, currentTimeMS: TimeInterval = 0) {
         // A leading or trailing bracketed aside is split out into its own smaller line, with or
@@ -522,7 +523,7 @@ class LyricCellView: NSView {
                 }
                 // Only animate blur if there's an actual blur change.
                 if fromRadius != blurRadius {
-                    self.animateBlur(from: fromRadius, to: blurRadius)
+                    self.animateBlur(from: fromRadius, to: blurRadius, withScroll: blursWithScroll)
                 } else {
                     self.applyBlur(radius: blurRadius)
                 }
@@ -558,6 +559,16 @@ class LyricCellView: NSView {
         }
     }
 
+    /// The spring a line change scrolls with.
+    static func scrollSpring(keyPath: String) -> CASpringAnimation {
+        let spring = CASpringAnimation(keyPath: keyPath)
+        spring.mass = 1
+        spring.stiffness = 100
+        spring.damping = 18
+        spring.initialVelocity = 0
+        return spring
+    }
+
     private func applyBlur(radius: CGFloat) {
         if radius > 0, let f = CIFilter(name: "CIGaussianBlur") {
             f.setValue(radius, forKey: kCIInputRadiusKey)
@@ -567,7 +578,7 @@ class LyricCellView: NSView {
         }
     }
 
-    private func animateBlur(from fromRadius: CGFloat, to toRadius: CGFloat) {
+    private func animateBlur(from fromRadius: CGFloat, to toRadius: CGFloat, withScroll: Bool = false) {
         guard let layer = layer else {
             applyBlur(radius: toRadius)
             return
@@ -586,16 +597,27 @@ class LyricCellView: NSView {
         // left that first reveal visibly still-blurred partway through, reading as dimmer
         // than every subsequent (small-delta) line change. Fall back to the slower,
         // gentler easing for jumps outside the range we actually measured.
+        // The line that was just sung blurs on the same spring that scrolls it up, so the two read as
+        // one movement.
         let delta = abs(toRadius - fromRadius)
         let isSmallStep = delta <= 3.0
-        let duration: CFTimeInterval = isSmallStep ? 0.12 : 0.4
-        let anim = CABasicAnimation(keyPath: "filters.CIGaussianBlur.inputRadius")
+        let keyPath = "filters.CIGaussianBlur.inputRadius"
+        let anim: CABasicAnimation
+        let duration: CFTimeInterval
+        if withScroll {
+            let spring = Self.scrollSpring(keyPath: keyPath)
+            duration = spring.settlingDuration
+            anim = spring
+        } else {
+            anim = CABasicAnimation(keyPath: keyPath)
+            duration = isSmallStep ? 0.12 : 0.4
+            anim.timingFunction = isSmallStep
+                ? CAMediaTimingFunction(controlPoints: 0.33, 0, 0.2, 0.1)
+                : CAMediaTimingFunction(name: .easeInEaseOut)
+        }
         anim.fromValue = fromRadius
         anim.toValue   = toRadius
         anim.duration  = duration
-        anim.timingFunction = isSmallStep
-            ? CAMediaTimingFunction(controlPoints: 0.33, 0, 0.2, 0.1)
-            : CAMediaTimingFunction(name: .easeInEaseOut)
         anim.fillMode  = .forwards
         anim.isRemovedOnCompletion = false
         layer.add(anim, forKey: "blurAnim")
@@ -1198,7 +1220,9 @@ struct LyricsNSScrollView: NSViewRepresentable {
             // way nothing jumps when line 0 becomes current.
             // The previous row is blurred like a line three away: well past the next lyric's blur.
             let blurDistance = isCurrentLine ? 0 : (isPreviousRow ? 3 : abs(i - (focusIndex ?? -1)))
-            let animDelay  = isPastLine ? 0 : min(Double(distance) * 0.05, 0.3)
+            // The line just sung starts at once, with the scroll.
+            let isOutgoing = !isCurrentLine && focusIndex.map { i == $0 - 1 } == true
+            let animDelay  = isPastLine || isOutgoing ? 0 : min(Double(distance) * 0.05, 0.3)
 
             view.configure(
                 primaryText:     primary,
@@ -1208,6 +1232,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 isPastLine:      isPastLine,
                 blurRadius:      min(CGFloat(blurDistance) * 2.25, 9.0) * scale,
                 animationDelay:  animDelay,
+                blursWithScroll: isOutgoing,
                 skipAnimations:  !animated,
                 wordTimings:     element.wordTimings,                  // [word-sync]
                 currentTimeMS:   currentTimeMS())                      // [word-sync]
@@ -1301,11 +1326,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 // the real spring constants measured off Apple Music's own fullscreen lyrics
                 // (traced live via lldb against -[CALayer addAnimation:forKey:]):
                 // mass 1, stiffness 100, damping 18 -- dampingRatio 0.9, settles in ~0.89s.
-                let anim = CASpringAnimation(keyPath: "transform.translation.y")
-                anim.mass = 1
-                anim.stiffness = 100
-                anim.damping = 18
-                anim.initialVelocity = 0
+                let anim = LyricCellView.scrollSpring(keyPath: "transform.translation.y")
                 anim.fromValue = scrollDelta + residual   // where the cell appeared to be before the snap
                 anim.toValue   = 0.0
                 anim.beginTime = CACurrentMediaTime() + delay
