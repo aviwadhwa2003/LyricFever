@@ -17,6 +17,8 @@ final class SearchSession {
     var artistName = ""
     var albumName = ""
     var currentProvider = ""
+    /// What the results were searched with, which the fields may since have been edited away from.
+    var query = SearchRanking.Query()
     var searchResults: [SongResult] = []
     var isFetching = false
     var selectedLyric: UUID? = nil
@@ -39,6 +41,7 @@ struct SearchWindow: View {
     var sharedSession: SearchSession? = nil
     @State private var ownSession = SearchSession()
     private var session: SearchSession { sharedSession ?? ownSession }
+    @AppStorage("prioritizeWordSync") private var prioritizeWordSync = true
 
     private var trackName: String { get { session.trackName } nonmutating set { session.trackName = newValue } }
     private var artistName: String { get { session.artistName } nonmutating set { session.artistName = newValue } }
@@ -77,9 +80,18 @@ struct SearchWindow: View {
         }
     }
     
+    var rankedResults: [SongResult] {
+        SearchRanking.sorted(searchResults, for: session.query, prioritizeWordSync: prioritizeWordSync)
+    }
+
+    var wordSyncToggle: some View {
+        Toggle("Prioritize word sync", isOn: $prioritizeWordSync)
+            .toggleStyle(.checkbox)
+    }
+
     @ViewBuilder
     var searchResultsView: some View {
-        SearchResultsNSTableView(results: searchResults, selectedID: Bindable(session).selectedLyric, onUse: useSelectedLyric, onEscape: escape)
+        SearchResultsNSTableView(results: rankedResults, selectedID: Bindable(session).selectedLyric, onUse: useSelectedLyric, onEscape: escape)
     }
     
     @ViewBuilder
@@ -88,21 +100,24 @@ struct SearchWindow: View {
             HStack {
                 LyricPreviewNSTableView(lyrics: selectedLyricLyric.lyrics, onEscape: escape, onReturn: useSelectedLyric)
                               .frame(width: 400)
-                Spacer()
-                Button {
-                    use(selectedLyricLyric)
-                } label: {
-                    // The trailing symbol says what Return does, then that it has been done.
-                    Text(lyricsAreApplied ? "Lyrics were applied!" : "Use Lyrics")
-                        .frame(width: 230)
-                        .overlay(alignment: .trailing) {
-                            Image(systemName: lyricsAreApplied ? "checkmark" : "return")
-                        }
-                        .bold()
+                VStack {
+                    Button {
+                        use(selectedLyricLyric)
+                    } label: {
+                        // The trailing symbol says what Return does, then that it has been done.
+                        Text(lyricsAreApplied ? "Lyrics were applied!" : "Use Lyrics")
+                            .frame(width: 230)
+                            .overlay(alignment: .trailing) {
+                                Image(systemName: lyricsAreApplied ? "checkmark" : "return")
+                            }
+                            .bold()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(lyricsAreApplied)
+                    .tint(lyricsAreApplied ? .gray : .green)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(lyricsAreApplied)
-                .tint(lyricsAreApplied ? .gray : .green)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottomTrailing) { wordSyncToggle }
             }
             .padding()
 //            .id(selectedLyric)
@@ -184,6 +199,14 @@ struct SearchWindow: View {
                 searchResultsView
                 loadingView
             }
+            // With a result selected, the toggle moves into the preview bar, under the button.
+            if selectedLyric == nil {
+                HStack {
+                    Spacer()
+                    wordSyncToggle
+                }
+                .padding([.horizontal, .bottom], 12)
+            }
         }
         // Reserve space when the bottom overlay is visible so rows aren’t hidden
         .padding(.bottom, selectedLyric != nil ? overlayHeight : 0)
@@ -209,6 +232,7 @@ struct SearchWindow: View {
         // A cancelled search must not hide the spinner of the one that replaced it.
         defer { if !Task.isCancelled { isFetching = false } }
         searchResults = []
+        session.query = SearchRanking.Query(trackName: trackName, artistName: artistName, albumName: albumName, durationMS: viewmodel.duration)
         session.hasSearched = true
         session.searchedTrackID = viewmodel.currentlyPlaying
         for lyricProvider in viewmodel.allNetworkLyricProvidersForSearch {

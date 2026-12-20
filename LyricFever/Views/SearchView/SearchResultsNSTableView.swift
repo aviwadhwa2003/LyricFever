@@ -70,6 +70,8 @@ struct SearchResultsNSTableView: NSViewRepresentable {
         if c.results.map(\.id) != results.map(\.id) {
             c.results = results
             tableView.reloadData()
+            // The order may have changed under the selection, so bring it back into view.
+            c.revealedID = nil
         }
 
         if let selectedID, let idx = results.firstIndex(where: { $0.id == selectedID }) {
