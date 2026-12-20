@@ -7,7 +7,6 @@
 
 import SwiftUI
 import LaunchAtLogin
-import Translation
 
 struct MenubarWindowView: View {
     @Environment(\.openURL) var openURL
@@ -16,7 +15,6 @@ struct MenubarWindowView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.colorScheme) var colorScheme
     @State var currentHoveredItem = MenubarButtonHighlight.none
-    @State var supportedLanguages: [Locale.Language] = []
     @State var showingNetworkErrorDetails = false
     
     @ViewBuilder
@@ -292,7 +290,7 @@ struct MenubarWindowView: View {
 
     @ViewBuilder
     var translationAndRomanizationView: some View {
-        TranslationOptionsContent(supportedLanguages: supportedLanguages)
+        TranslationOptionsContent()
     }
     
     @ViewBuilder
@@ -347,14 +345,14 @@ struct MenubarWindowView: View {
             return .disabled
         }
         if viewmodel.userDefaultStorage.translate {
-            if viewmodel.isFetchingTranslation {
+            if viewmodel.isTranslating {
                 return .loading
             } else if viewmodel.translationExists {
                 return .enabled
             } else {
                 return .missing
             }
-        } else if viewmodel.userDefaultStorage.romanize {
+        } else if viewmodel.translationOptionActive {
             return .enabled
         } else {
             return .clickable
@@ -754,12 +752,7 @@ struct MenubarWindowView: View {
             }
         }
         .task {
-            let languages = await Task.detached {
-                await LanguageAvailability().supportedLanguages
-            }.value
-            await MainActor.run {
-                supportedLanguages = languages
-            }
+            await viewmodel.loadTranslationLanguages()
         }
     }
 }

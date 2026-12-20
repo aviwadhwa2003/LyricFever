@@ -233,6 +233,23 @@ import MediaRemoteAdapter
     #endif
     var isFetchingTranslation = false
     var translationExists: Bool { !translatedLyric.isEmpty}
+    var isTranslating: Bool { userDefaultStorage.translate && isFetchingTranslation }
+    #if os(macOS)
+    /// Whether translation, romanization or Chinese conversion is on, for the translation buttons' selected look.
+    var translationOptionActive: Bool {
+        userDefaultStorage.translate || userDefaultStorage.romanize || userDefaultStorage.chinesePreference != 0
+    }
+
+    /// The languages the translation menu offers.
+    private(set) var translationLanguages: [Locale.Language] = []
+
+    func loadTranslationLanguages() async {
+        guard translationLanguages.isEmpty else { return }
+        translationLanguages = await Task.detached {
+            await LanguageAvailability().supportedLanguages
+        }.value
+    }
+    #endif
     
     // CoreData container (for saved lyrics)
     let coreDataContainer: NSPersistentContainer

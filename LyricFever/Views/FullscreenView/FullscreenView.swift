@@ -9,7 +9,6 @@ import SwiftUI
 import SDWebImage
 import ColorKit
 import Combine
-import Translation
 
 struct FullscreenView: View {
     @Environment(ViewModel.self) var viewmodel
@@ -19,7 +18,6 @@ struct FullscreenView: View {
     /// The Search popover's fields and results, kept here so they survive the popover closing.
     @State var searchSession = SearchSession()
     @State var volumeBeforeMute = 50
-    @State var supportedLanguages: [Locale.Language] = []
 
     enum HoverOptions {
         case playpause
@@ -143,12 +141,6 @@ struct FullscreenView: View {
         )
     }
 
-    /// Whether translation, romanization or Chinese conversion is on, for the translation button's selected look.
-    var translationOptionActive: Bool {
-        let settings = viewmodel.userDefaultStorage
-        return settings.translate || settings.romanize || settings.chinesePreference != 0
-    }
-
     func toggleMute() {
         let player = viewmodel.currentPlayerInstance
         if viewmodel.currentVolume == 0 {
@@ -170,7 +162,7 @@ struct FullscreenView: View {
     func showTranslationMenu() {
         // After the toggle's own click has finished; popUp doesn't return until the menu closes.
         DispatchQueue.main.async {
-            let menu = NSHostingMenu(rootView: TranslationOptionsContent(supportedLanguages: supportedLanguages)
+            let menu = NSHostingMenu(rootView: TranslationOptionsContent()
                 .environment(viewmodel))
             let window = NSApp.windows.first { $0.identifier?.rawValue == "fullscreen" }
             let item = window?.toolbar?.items.first { $0.toolTip == Self.translationToolTip }
@@ -215,12 +207,11 @@ struct FullscreenView: View {
             .help(viewmodel.showLyrics ? "Hide lyrics (⌘H)" : "Show lyrics (⌘H)")
             // A toggle, not a menu, so it gets the system's selected and hover looks. Clicking it opens the
             // options instead of flipping it; it stays selected while any option is on.
-            Toggle(isOn: Binding(get: { translationOptionActive }, set: { _ in showTranslationMenu() })) {
+            Toggle(isOn: Binding(get: { viewmodel.translationOptionActive }, set: { _ in showTranslationMenu() })) {
                 // Stacked, not swapped: a bare spinner would split the item out of its group.
-                let translating = viewmodel.userDefaultStorage.translate && viewmodel.isFetchingTranslation
                 ZStack {
-                    Image(systemName: "translate").opacity(translating ? 0 : 1)
-                    if translating {
+                    Image(systemName: "translate").opacity(viewmodel.isTranslating ? 0 : 1)
+                    if viewmodel.isTranslating {
                         ProgressView().controlSize(.small)
                     }
                 }
@@ -493,9 +484,7 @@ struct FullscreenView: View {
             adjustVolume: { viewmodel.adjustVolume(by: $0) }))
         #endif
         .task {
-            supportedLanguages = await Task.detached {
-                await LanguageAvailability().supportedLanguages
-            }.value
+            await viewmodel.loadTranslationLanguages()
         }
         .background {
             #if os(macOS)
