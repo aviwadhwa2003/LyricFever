@@ -16,7 +16,11 @@ enum AnnotationPosition { case above, below }
 func extractBracketAnnotation(from text: String) -> (main: String, annotation: String, position: AnnotationPosition)? {
     let trimmed = text.trimmingCharacters(in: .whitespaces)
 
-    if trimmed.hasPrefix("("), let closeIdx = trimmed.firstIndex(of: ")") {
+    // Japanese and Chinese lyrics often use the full-width pair, （ ）.
+    let openers: Set<Character> = ["(", "（"]
+    let closers: Set<Character> = [")", "）"]
+
+    if let first = trimmed.first, openers.contains(first), let closeIdx = trimmed.firstIndex(where: closers.contains) {
         let afterOpen = trimmed.index(after: trimmed.startIndex)
         let annotation = String(trimmed[afterOpen..<closeIdx]).trimmingCharacters(in: .whitespaces)
         let remainder  = String(trimmed[trimmed.index(after: closeIdx)...]).trimmingCharacters(in: .whitespaces)
@@ -25,7 +29,8 @@ func extractBracketAnnotation(from text: String) -> (main: String, annotation: S
         }
     }
 
-    if trimmed.hasSuffix(")"), let openIdx = trimmed.lastIndex(of: "("), openIdx != trimmed.startIndex {
+    if let last = trimmed.last, closers.contains(last), let openIdx = trimmed.lastIndex(where: openers.contains),
+       openIdx != trimmed.startIndex {
         let beforeClose = trimmed.index(before: trimmed.endIndex)
         let annotation  = String(trimmed[trimmed.index(after: openIdx)..<beforeClose]).trimmingCharacters(in: .whitespaces)
         let remainder   = String(trimmed[..<openIdx]).trimmingCharacters(in: .whitespaces)
