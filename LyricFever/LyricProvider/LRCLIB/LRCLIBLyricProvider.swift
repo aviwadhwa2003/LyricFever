@@ -64,11 +64,15 @@ class LRCLIBLyricProvider: LyricProvider {
         return NetworkFetchReturn(lyrics: [], colorData: nil)
     }
     
-    func search(trackName: String, artistName: String) async throws -> [SongResult] {
-        guard let url = makeComponents(path: "/api/search", items: [
+    func search(trackName: String, artistName: String, albumName: String) async throws -> [SongResult] {
+        var items = [
             URLQueryItem(name: "track_name", value: trackName),
             URLQueryItem(name: "artist_name", value: artistName)
-        ]).url else {
+        ]
+        if !albumName.isEmpty {
+            items.append(URLQueryItem(name: "album_name", value: albumName))
+        }
+        guard let url = makeComponents(path: "/api/search", items: items).url else {
             print("MassSearch: LRCLIB: failed to generate URl")
             return []
         }
@@ -88,7 +92,7 @@ class LRCLIBLyricProvider: LyricProvider {
         var results: [SongResult] = []
         for lyric in lrcLyrics.lyrics {
             print("lrc lyric: \(lyric.name)")
-            results.append(SongResult(lyricType: "LRCLIB", songName: lyric.trackName, albumName: lyric.albumName, artistName: lyric.artistName, lyrics: lyric.lyrics))
+            results.append(SongResult(lyricType: "LRCLIB", songName: lyric.trackName, albumName: lyric.albumName, artistName: lyric.artistName, lyrics: lyric.lyrics, durationMS: Int(lyric.duration * 1000)))
         }
         return results
     }

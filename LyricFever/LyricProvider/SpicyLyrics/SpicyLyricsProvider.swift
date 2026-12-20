@@ -76,7 +76,8 @@ class SpicyLyricsProvider: LyricProvider {
         return NetworkFetchReturn(lyrics: try await lyrics(forTrackID: id), colorData: nil)
     }
 
-    func search(trackName: String, artistName: String) async throws -> [SongResult] {
+    /// The album is ignored: this provider is searched by title and artist only.
+    func search(trackName: String, artistName: String, albumName _: String) async throws -> [SongResult] {
         guard !apiKey.isEmpty else { return [] }
         var results: [SongResult] = []
         // Few results: each one costs a request against the user's rate limit.

@@ -24,11 +24,13 @@ struct KugouSearchResult: Decodable {
     struct Info: Decodable {
         let hash: String
         let albumAudioID: Int
+        let albumName: String?
         let transParam: TransParam?
 
         enum CodingKeys: String, CodingKey {
             case hash
             case albumAudioID = "album_audio_id"
+            case albumName = "album_name"
             case transParam = "trans_param"
         }
 

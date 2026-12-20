@@ -15,7 +15,10 @@ import SwiftUI
 final class SearchSession {
     var trackName = ""
     var artistName = ""
+    var albumName = ""
     var currentProvider = ""
+    /// What the results were searched with, which the fields may since have been edited away from.
+    var query = SearchRanking.Query()
     var searchResults: [SongResult] = []
     var isFetching = false
     var selectedLyric: UUID? = nil
@@ -38,9 +41,11 @@ struct SearchWindow: View {
     var sharedSession: SearchSession? = nil
     @State private var ownSession = SearchSession()
     private var session: SearchSession { sharedSession ?? ownSession }
+    @AppStorage("prioritizeWordSync") private var prioritizeWordSync = true
 
     private var trackName: String { get { session.trackName } nonmutating set { session.trackName = newValue } }
     private var artistName: String { get { session.artistName } nonmutating set { session.artistName = newValue } }
+    private var albumName: String { get { session.albumName } nonmutating set { session.albumName = newValue } }
     private var currentProvider: String { get { session.currentProvider } nonmutating set { session.currentProvider = newValue } }
     private var searchResults: [SongResult] { get { session.searchResults } nonmutating set { session.searchResults = newValue } }
     private var isFetching: Bool { get { session.isFetching } nonmutating set { session.isFetching = newValue } }
@@ -53,68 +58,66 @@ struct SearchWindow: View {
     @ViewBuilder
     var searchControlsView: some View {
         HStack {
-            Text("Song Name")
+            Text("Song Name:")
             TextField("", text: Bindable(session).trackName)
-                .padding(.trailing, 30)
+                .padding(.trailing, 12)
             Text("Artist Name:")
             TextField("", text: Bindable(session).artistName)
-                .padding(.trailing, 30)
+                .padding(.trailing, 12)
+            Text("Album Name:")
+            TextField("", text: Bindable(session).albumName)
+                .padding(.trailing, 12)
             Button {
-                searchResults = []
-                // cancel any stale search task
-                searchTask?.cancel()
-                searchTask = Task { @MainActor in
-                    do {
-                        try await searchLyrics()
-                    } catch {
-                        print("Search Task Error: \(error)")
-                    }
-                }
+                startSearch()
             } label: {
                 Image(systemName: "magnifyingglass")
             }
             .disabled(isFetching)
-            .keyboardShortcut(.defaultAction)
             .tint(.primary)
+        }
+        .onSubmit {
+            if !isFetching { startSearch() }
         }
     }
     
+    var rankedResults: [SongResult] {
+        SearchRanking.sorted(searchResults, for: session.query, prioritizeWordSync: prioritizeWordSync)
+    }
+
+    var wordSyncToggle: some View {
+        Toggle("Prioritize word sync", isOn: $prioritizeWordSync)
+            .toggleStyle(.checkbox)
+    }
+
     @ViewBuilder
     var searchResultsView: some View {
-        SearchResultsNSTableView(results: searchResults, selectedID: Bindable(session).selectedLyric)
+        SearchResultsNSTableView(results: rankedResults, selectedID: Bindable(session).selectedLyric, onUse: useSelectedLyric, onEscape: escape)
     }
     
     @ViewBuilder
     var selectedLyricView: some View {
         if let selectedLyric, let selectedLyricLyric = searchResults.first(where: { $0.id == selectedLyric}) {
             HStack {
-                LyricPreviewNSTableView(lyrics: selectedLyricLyric.lyrics)
+                LyricPreviewNSTableView(lyrics: selectedLyricLyric.lyrics, onEscape: escape, onReturn: useSelectedLyric)
                               .frame(width: 400)
-                Spacer()
-                Button {
-                    let cleanLyrics = NetworkFetchReturn(lyrics: selectedLyricLyric.lyrics, colorData: nil).processed(withSongName: trackName, duration: viewmodel.duration).lyrics
-                    
-                    if let currentIndex = viewmodel.currentlyPlayingLyricsIndex, currentIndex >= cleanLyrics.count {
-                        // set currentindex to nil to prevent out of bounds index access with existing UI
-                        viewmodel.currentlyPlayingLyricsIndex = nil
+                VStack {
+                    Button {
+                        use(selectedLyricLyric)
+                    } label: {
+                        // The trailing symbol says what Return does, then that it has been done.
+                        Text(lyricsAreApplied ? "Lyrics were applied!" : "Use Lyrics")
+                            .frame(width: 230)
+                            .overlay(alignment: .trailing) {
+                                Image(systemName: lyricsAreApplied ? "checkmark" : "return")
+                            }
+                            .bold()
                     }
-                    
-                    viewmodel.setNewLyricsColorTranslationRomanizationAndStartUpdater(with: cleanLyrics)
-                    guard let spotifyID = viewmodel.currentlyPlaying else {
-                        return
-                    }
-                    // thats how i save to coredata
-                    let _ = SongObject(from: cleanLyrics, with: viewmodel.coreDataContainer.viewContext, trackID: spotifyID, trackName: trackName)
-                    viewmodel.saveCoreData()
-                    lyricsAreApplied = true
-                } label: {
-                    Label(lyricsAreApplied ? "Lyrics were applied!" : "Click to Use", systemImage: "checkmark")
-                        .bold()
-                        .frame(width: 230)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(lyricsAreApplied)
+                    .tint(lyricsAreApplied ? .gray : .green)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(lyricsAreApplied)
-                .tint(lyricsAreApplied ? .gray : .green)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottomTrailing) { wordSyncToggle }
             }
             .padding()
 //            .id(selectedLyric)
@@ -127,6 +130,56 @@ struct SearchWindow: View {
         }
     }
     
+    /// Applies a result to the playing song and saves it: the button, Return and double-click.
+    private func use(_ result: SongResult) {
+        guard !lyricsAreApplied else { return }
+        // The song being played, not whatever was typed into the search field.
+        let songName = viewmodel.currentlyPlayingName ?? trackName
+        let cleanLyrics = NetworkFetchReturn(lyrics: result.lyrics, colorData: nil).processed(withSongName: songName, duration: viewmodel.duration).lyrics
+        
+        if let currentIndex = viewmodel.currentlyPlayingLyricsIndex, currentIndex >= cleanLyrics.count {
+            // set currentindex to nil to prevent out of bounds index access with existing UI
+            viewmodel.currentlyPlayingLyricsIndex = nil
+        }
+        
+        viewmodel.setNewLyricsColorTranslationRomanizationAndStartUpdater(with: cleanLyrics)
+        guard let spotifyID = viewmodel.currentlyPlaying else {
+            return
+        }
+        // thats how i save to coredata
+        let _ = SongObject(from: cleanLyrics, with: viewmodel.coreDataContainer.viewContext, trackID: spotifyID, trackName: songName)
+        viewmodel.saveCoreData()
+        lyricsAreApplied = true
+    }
+
+    private func useSelectedLyric() {
+        if let result = searchResults.first(where: { $0.id == selectedLyric }) {
+            use(result)
+        }
+    }
+
+    /// Escape closes the lyric preview first; with none open, it closes the fullscreen popover.
+    private func escape() {
+        if selectedLyric != nil {
+            selectedLyric = nil
+        } else if isPopover {
+            viewmodel.showFullscreenSearch = false
+        }
+    }
+
+    private func startSearch() {
+        searchResults = []
+        // cancel any stale search task
+        searchTask?.cancel()
+        searchTask = Task { @MainActor in
+            do {
+                try await searchLyrics()
+            } catch {
+                print("Search Task Error: \(error)")
+            }
+        }
+    }
+
     // Helper to format milliseconds as mm:ss
     private func formattedTimestamp(ms: TimeInterval) -> String {
         let totalSeconds = Int(ms) / 1000
@@ -140,32 +193,46 @@ struct SearchWindow: View {
     var searchWindow: some View {
         VStack {
             searchControlsView
+                .padding([.horizontal, .top])
+            // The results run edge to edge; only the fields above them have a margin.
             ZStack {
                 searchResultsView
                 loadingView
             }
+            // With a result selected, the toggle moves into the preview bar, under the button.
+            if selectedLyric == nil {
+                HStack {
+                    Spacer()
+                    wordSyncToggle
+                }
+                .padding([.horizontal, .bottom], 12)
+            }
         }
         // Reserve space when the bottom overlay is visible so rows aren’t hidden
         .padding(.bottom, selectedLyric != nil ? overlayHeight : 0)
-        .padding()
     }
     
     @ViewBuilder
     var loadingView: some View {
         if isFetching {
-            Rectangle()
-                .fill(Color.black.opacity(0.5))
-                .frame(width: 80, height: 80)
-                .cornerRadius(10)
-            ProgressView()
+            VStack(spacing: 8) {
+                ProgressView()
+                Text("Searching \(currentProvider)…")
+                    .foregroundStyle(.white)
+            }
+            .padding()
+            .frame(minWidth: 80, minHeight: 80)
+            .background(.black.opacity(0.7), in: .rect(cornerRadius: 10))
         }
     }
     
     func searchLyrics() async throws {
         selectedLyric = nil
         isFetching = true
-        defer { isFetching = false }
+        // A cancelled search must not hide the spinner of the one that replaced it.
+        defer { if !Task.isCancelled { isFetching = false } }
         searchResults = []
+        session.query = SearchRanking.Query(trackName: trackName, artistName: artistName, albumName: albumName, durationMS: viewmodel.duration)
         session.hasSearched = true
         session.searchedTrackID = viewmodel.currentlyPlaying
         for lyricProvider in viewmodel.allNetworkLyricProvidersForSearch {
@@ -173,7 +240,7 @@ struct SearchWindow: View {
             currentProvider = lyricProvider.providerName
             // One provider failing (e.g. timing out) must not stop the rest from being searched.
             do {
-                let results = try await lyricProvider.search(trackName: trackName, artistName: artistName)
+                let results = try await lyricProvider.search(trackName: trackName, artistName: artistName, albumName: albumName)
                 if Task.isCancelled { return }
                 searchResults.append(contentsOf: results)
             } catch {
@@ -185,7 +252,7 @@ struct SearchWindow: View {
     var body: some View {
         searchWindow
             .onExitCommand {
-                selectedLyric = nil
+                escape()
             }
             .background {
                 // A popover is translucent and tints with whatever is behind it (here the coloured
@@ -212,6 +279,7 @@ struct SearchWindow: View {
                 lyricsAreApplied = false
                 trackName = viewmodel.currentlyPlayingName ?? ""
                 artistName = viewmodel.currentlyPlayingArtist ?? ""
+                albumName = viewmodel.currentAlbumName ?? ""
                 // start initial search, canceling any potential concurrent search task
                 searchTask?.cancel()
                 searchTask = Task { @MainActor in
@@ -233,6 +301,8 @@ struct SearchWindow: View {
                 searchTask?.cancel()
                 isFetching = false
                 searchResults = []
+                // Otherwise the table keeps the preview bar's space reserved with no bar in it.
+                selectedLyric = nil
                 lyricsAreApplied = false
                 session.hasSearched = false
             }
@@ -244,6 +314,11 @@ struct SearchWindow: View {
             .onChange(of: viewmodel.currentlyPlayingArtist) { oldArtist, newArtist in
                 if let newArtist {
                     artistName = newArtist
+                }
+            }
+            .onChange(of: viewmodel.currentAlbumName) { oldAlbum, newAlbum in
+                if let newAlbum {
+                    albumName = newAlbum
                 }
             }
             .tint(viewmodel.currentBackground)

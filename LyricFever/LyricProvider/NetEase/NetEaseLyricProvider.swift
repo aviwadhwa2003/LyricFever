@@ -198,8 +198,8 @@ private func unescapeHTMLEntities(in text: String) -> String {
 
 // MARK: - Manual multi-result search
 extension NetEaseLyricProvider {
-    func search(trackName: String, artistName: String) async throws -> [SongResult] {
-        let neteasesearch = try await performSearch(term: "\(trackName) \(artistName)", limit: 5)
+    func search(trackName: String, artistName: String, albumName: String) async throws -> [SongResult] {
+        let neteasesearch = try await performSearch(term: [trackName, artistName, albumName].filter { !$0.isEmpty }.joined(separator: " "), limit: 5)
 
         var results: [SongResult] = []
         for song in neteasesearch.result.songs {
@@ -208,7 +208,7 @@ extension NetEaseLyricProvider {
                 let neteaseLyrics = try await fetchLyrics(trackID: song.id)
                 let parsed = lyricLines(from: neteaseLyrics)
                 if parsed.isEmpty || parsed.last?.startTimeMS == 0.0 { continue }
-                results.append(SongResult(lyricType: "NetEase", songName: unescapeHTMLEntities(in: song.name), albumName: unescapeHTMLEntities(in: song.album.name), artistName: unescapeHTMLEntities(in: firstArtist.name), lyrics: parsed))
+                results.append(SongResult(lyricType: "NetEase", songName: unescapeHTMLEntities(in: song.name), albumName: unescapeHTMLEntities(in: song.album.name), artistName: unescapeHTMLEntities(in: firstArtist.name), lyrics: parsed, durationMS: song.duration))
             } catch {
                 // ignore per-item failure
             }
