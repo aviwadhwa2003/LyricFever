@@ -281,21 +281,17 @@ struct FullscreenView: View {
     @ViewBuilder var belowArt: some View {
         VStack(alignment: .leading) {
             VStack(alignment: .leading, spacing: 4) {
-                // Long names scroll, as in the menubar. A new name gets a new marquee, so it doesn't
-                // carry on with the last one's distance and speed.
-                MarqueeText(viewmodel.currentlyPlayingName ?? "", startDelay: 1.5, alignment: .leading, leftFade: 2)
-                    .id(viewmodel.currentlyPlayingName)
+                Text(verbatim: viewmodel.currentlyPlayingName ?? "")
                     .font(.title)
                     .bold()
                     // Pure white: the default label colour is white at 85%, which reads as grey over
                     // the artwork background.
                     .foregroundStyle(.white)
-                    .frame(height: 28)
-                MarqueeText(artistAlbumLine, startDelay: 1.5, alignment: .leading, leftFade: 2)
-                    .id(artistAlbumLine)
+                    .lineLimit(1)
+                Text(verbatim: artistAlbumLine)
                     .font(.title3)
                     .foregroundStyle(.secondary)
-                    .frame(height: 20)
+                    .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 24)
