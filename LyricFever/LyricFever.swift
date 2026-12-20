@@ -466,9 +466,8 @@ extension String {
 
     /// Whether two lines differ only in capitalization, punctuation and whitespace, so a "translation" isn't shown twice
     func isSameLyric(as other: String) -> Bool {
-        let ignored = CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines)
         func stripped(_ text: String) -> String {
-            String(String.UnicodeScalarView(text.unicodeScalars.filter { !ignored.contains($0) }))
+            text.filter { !$0.isPunctuation && !$0.isWhitespace }
         }
         return stripped(self).caseInsensitiveCompare(stripped(other)) == .orderedSame
     }
