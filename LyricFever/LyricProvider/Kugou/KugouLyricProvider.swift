@@ -120,7 +120,7 @@ class KugouLyricProvider: LyricProvider {
             guard let candidatesResponse = try? await candidates(hash: info.hash, albumAudioID: info.albumAudioID),
                   let candidate = candidatesResponse.candidates.first else { continue }
             guard let lyrics = try? await downloadLyrics(candidate: candidate), !lyrics.isEmpty else { continue }
-            results.append(SongResult(lyricType: "Kugou", songName: candidate.song, albumName: info.albumName ?? "", artistName: candidate.singer, lyrics: lyrics))
+            results.append(SongResult(lyricType: "Kugou", songName: candidate.song, albumName: info.albumName ?? "", artistName: candidate.singer, lyrics: lyrics, durationMS: candidate.duration))
         }
         return results
     }

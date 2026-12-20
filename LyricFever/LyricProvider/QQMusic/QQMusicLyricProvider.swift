@@ -46,12 +46,12 @@ class QQMusicLyricProvider: LyricProvider {
         return result.data.song.itemlist
     }
 
-    private func albumName(forMusicID musicID: Int) async throws -> String {
+    private func songDetail(forMusicID musicID: Int) async throws -> QQMusicSongDetailResponse.Song? {
         let url = URL(string: "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg?songid=\(musicID)&format=json")!
         var request = URLRequest(url: url)
         request.setValue("https://y.qq.com/", forHTTPHeaderField: "Referer")
         let (data, _) = try await session.data(for: request)
-        return try JSONDecoder().decode(QQMusicSongDetailResponse.self, from: data).data.first?.album.name ?? ""
+        return try JSONDecoder().decode(QQMusicSongDetailResponse.self, from: data).data.first
     }
 
     private func fetchLyricsXML(musicID: Int) async throws -> String {
@@ -110,9 +110,9 @@ class QQMusicLyricProvider: LyricProvider {
         for item in candidates.prefix(5) {
             guard let musicID = Int(item.id) else { continue }
             guard let lyrics = try? await lyricLines(forMusicID: musicID), !lyrics.isEmpty else { continue }
-            // A missing album must not cost us the result.
-            let album = (try? await self.albumName(forMusicID: musicID)) ?? ""
-            results.append(SongResult(lyricType: "QQMusic", songName: item.name, albumName: album, artistName: item.singer, lyrics: lyrics))
+            // Missing details must not cost us the result.
+            let detail = try? await songDetail(forMusicID: musicID)
+            results.append(SongResult(lyricType: "QQMusic", songName: item.name, albumName: detail?.album.name ?? "", artistName: item.singer, lyrics: lyrics, durationMS: detail?.interval.map { $0 * 1000 }))
         }
         return results
     }

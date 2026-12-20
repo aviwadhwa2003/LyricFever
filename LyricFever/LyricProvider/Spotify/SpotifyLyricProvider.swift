@@ -251,7 +251,7 @@ class SpotifyLyricProvider: LyricProvider {
             guard !lyrics.lyrics.isEmpty else {
                 continue
             }
-            results.append(SongResult(lyricType: "Spotify", songName: candidate.name, albumName: candidate.albumName, artistName: candidate.artists.first ?? "", lyrics: lyrics.lyrics))
+            results.append(SongResult(lyricType: "Spotify", songName: candidate.name, albumName: candidate.albumName, artistName: candidate.artists.first ?? "", lyrics: lyrics.lyrics, durationMS: candidate.durationMS))
         }
         return results
     }

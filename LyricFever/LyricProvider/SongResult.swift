@@ -15,4 +15,11 @@ struct SongResult: Identifiable {
     let artistName: String
     let id = UUID()
     let lyrics: [LyricLine]
+    /// Length of the track these lyrics belong to, where the provider says.
+    var durationMS: Int? = nil
+
+    /// Whether any line carries per-word timings.
+    var isWordSynced: Bool {
+        lyrics.contains { $0.wordTimings != nil }
+    }
 }
