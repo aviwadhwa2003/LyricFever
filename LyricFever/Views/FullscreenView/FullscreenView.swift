@@ -23,14 +23,11 @@ struct FullscreenView: View {
 
     enum HoverOptions {
         case playpause
-        case showlyrics
         case volumelow
         case volumehigh
         case rewind
         case forward
-        case translate
         case none
-        case search
     }
 
     @ViewBuilder
@@ -152,64 +149,6 @@ struct FullscreenView: View {
         return settings.translate || settings.romanize || settings.chinesePreference != 0
     }
 
-    @ViewBuilder var translationMenu: some View {
-        Menu {
-            TranslationOptionsContent(supportedLanguages: supportedLanguages)
-        } label: {
-            toolbarIcon("translate")
-        }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(ToolbarButtonStyle(selected: translationOptionActive))
-        .fixedSize()
-        .onHover { currentHover = $0 ? .translate : .none }
-        .overlay(alignment: .bottom) { toolbarTip(.translate) }
-    }
-
-    @ViewBuilder func toolbarTip(_ type: HoverOptions) -> some View {
-        if currentHover == type {
-            Text(displayHoverTooltip())
-                .textCase(.uppercase)
-                .font(.system(size: 11, weight: .light, design: .monospaced))
-                .multilineTextAlignment(.center)
-                .frame(width: 280, alignment: .center)
-                .fixedSize(horizontal: false, vertical: true)
-                .alignmentGuide(.bottom) { $0[.top] }
-                .offset(y: 28)
-                .allowsHitTesting(false)
-        }
-    }
-
-    /// A circular toolbar button that lights up under the pointer. `selected` marks a toggle that is on,
-    /// with a disc of accent-tinted glass.
-    struct ToolbarButtonStyle: ButtonStyle {
-        var selected = false
-        @State private var hovering = false
-        func makeBody(configuration: Configuration) -> some View {
-            let label = configuration.label
-                .frame(width: 30, height: 30)
-                .foregroundStyle(selected ? Color.white : Color.primary)
-                .background(Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.22 : (hovering ? 0.12 : 0))))
-                .contentShape(Circle())
-                .onHover { hovering = $0 }
-            if !selected {
-                label
-            } else if #available(macOS 26.0, iOS 26.0, *) {
-                label.glassEffect(.regular.tint(.accentColor).interactive(), in: .circle)
-            } else {
-                label.background(Color.accentColor, in: .circle)
-            }
-        }
-    }
-
-    @ViewBuilder func toolbarIcon(_ name: String, dimmed: Bool = false) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 16, weight: .medium))
-            .frame(width: 18, height: 18)
-            .contentShape(Rectangle())
-            .opacity(dimmed ? 0.4 : 1)
-    }
-
     func toggleMute() {
         let player = viewmodel.currentPlayerInstance
         if viewmodel.currentVolume == 0 {
@@ -223,61 +162,82 @@ struct FullscreenView: View {
         }
     }
 
-    @ViewBuilder var glassToolbar: some View {
-        HStack(spacing: 6) {
+    /// Also how ToolbarPressMonitor finds the translation item.
+    static let translationToolTip = "Translation settings"
+
+    /// Opens the translation options as a menu hanging below its toolbar button, or at the pointer if the
+    /// button isn't on screen (pushed into the toolbar's overflow menu). AppKit keeps it within the screen.
+    func showTranslationMenu() {
+        // After the toggle's own click has finished; popUp doesn't return until the menu closes.
+        DispatchQueue.main.async {
+            let menu = NSHostingMenu(rootView: TranslationOptionsContent(supportedLanguages: supportedLanguages)
+                .environment(viewmodel))
+            let window = NSApp.windows.first { $0.identifier?.rawValue == "fullscreen" }
+            let item = window?.toolbar?.items.first { $0.toolTip == Self.translationToolTip }
+            if let button = item?.view, button.window != nil {
+                // The button's view is as tall as its glass, so this gap is measured from the visible edge.
+                let gap: CGFloat = 2
+                let below = button.isFlipped ? button.bounds.maxY + gap : button.bounds.minY - gap
+                menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: below), in: button)
+            } else {
+                menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            }
+        }
+    }
+
+    /// The controls, in the window's own toolbar, so their glass, shapes and selected look are the system's.
+    @ToolbarContentBuilder var windowToolbar: some ToolbarContent {
+        // With the title removed, items would start at the traffic lights.
+        if #available(macOS 26.0, *) {
+            ToolbarSpacer(.flexible)
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
             Button {
                 toggleMute()
             } label: {
                 Image(systemName: viewmodel.currentVolume == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: Double(viewmodel.currentVolume)/100)
                     .contentTransition(.symbolEffect(.replace))
-                    .font(.system(size: 16, weight: .medium))
-                    .frame(width: 18, height: 18)
+                    .frame(width: 26)
             }
-            .buttonStyle(ToolbarButtonStyle())
+            .help("Mute")
             Slider(value: volumeBinding, in: 0...100) { Text("Volume") }
                 .labelsHidden()
                 .tint(.secondary)
-                .frame(width: 120)
-            Divider().frame(height: 18)
-            Button {
-                viewmodel.showLyrics.toggle()
-            } label: {
-                toolbarIcon("music.note.list")
+                .frame(width: 100)
+        }
+        if #available(macOS 26.0, *) {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Toggle(isOn: Bindable(viewmodel).showLyrics) {
+                Label("Lyrics", systemImage: "music.note.list")
             }
-            .buttonStyle(ToolbarButtonStyle(selected: viewmodel.showLyrics))
-            .onHover { currentHover = $0 ? .showlyrics : .none }
-            .overlay(alignment: .bottom) { toolbarTip(.showlyrics) }
-            translationMenu
-            #if os(macOS)
+            .help(viewmodel.showLyrics ? "Hide lyrics (⌘H)" : "Show lyrics (⌘H)")
+            // A toggle, not a menu, so it gets the system's selected and hover looks. Clicking it opens the
+            // options instead of flipping it; it stays selected while any option is on.
+            Toggle(isOn: Binding(get: { translationOptionActive }, set: { _ in showTranslationMenu() })) {
+                // Stacked, not swapped: a bare spinner would split the item out of its group.
+                let translating = viewmodel.userDefaultStorage.translate && viewmodel.isFetchingTranslation
+                ZStack {
+                    Image(systemName: "translate").opacity(translating ? 0 : 1)
+                    if translating {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .accessibilityLabel("Translation")
+            }
+            .help(Self.translationToolTip)
             Button {
                 viewmodel.showFullscreenSearch = true
             } label: {
-                toolbarIcon("magnifyingglass")
+                Label("Search", systemImage: "magnifyingglass")
             }
-            .buttonStyle(ToolbarButtonStyle())
             .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
-            .onHover { currentHover = $0 ? .search : .none }
-            .overlay(alignment: .bottom) { toolbarTip(.search) }
+            .help("Search for lyrics (⌘F)")
             .popover(isPresented: Bindable(viewmodel).showFullscreenSearch, arrowEdge: .bottom) {
                 SearchWindow(isPopover: true, sharedSession: searchSession)
                     .frame(width: 700, height: 500)
                     .environment(viewmodel)
-            }
-            #endif
-        }
-        .padding(3)
-        .focusedSceneValue(\.fullscreenControls, FullscreenControls(
-            showLyrics: viewmodel.showLyrics,
-            canSearch: viewmodel.userDefaultStorage.hasOnboarded,
-            canAdjustVolume: !viewmodel.showFullscreenSearch,
-            toggleLyrics: { viewmodel.showLyrics.toggle() },
-            search: { viewmodel.showFullscreenSearch = true },
-            adjustVolume: { viewmodel.adjustVolume(by: $0) }))
-        .apply {
-            if #available(macOS 26.0, iOS 26.0, *) {
-                $0.glassEffect(.regular, in: .capsule)
-            } else {
-                $0.background(.ultraThinMaterial, in: .capsule)
             }
         }
     }
@@ -386,8 +346,6 @@ struct FullscreenView: View {
         switch currentHover {
             case .playpause:
                 viewmodel.isPlaying ? "Pause (spacebar)" : "Play (spacebar)"
-            case .showlyrics:
-                viewmodel.showLyrics ? "Hide lyrics (⌘ + H)" : "Show lyrics (⌘ + H)"
             case .volumelow:
                 "Decrease volume by 5 (Down Arrow)"
             case .volumehigh:
@@ -398,10 +356,6 @@ struct FullscreenView: View {
                 "Next track"
             case .none:
                 ""
-            case .translate:
-                "Translation settings"
-            case .search:
-                "Search for lyrics (⌘ + F)"
         }
     }
 
@@ -527,21 +481,21 @@ struct FullscreenView: View {
                 NonScrollableScrollView.current?.recede(hiding: !shows)
             }
         }
-        .overlay(alignment: .topTrailing) {
-            // Vertically centred on the window's traffic lights. The rest of the content stays
-            // below the titlebar (the safe area); only this overlay reaches up into it.
-            #if os(macOS)
-            glassToolbar
-                // The capsule is 36pt tall (30pt buttons + 3pt padding top and bottom).
-                .padding(.top, max(0, viewmodel.windowControlsCenterY - 18))
-                .padding(.trailing, 12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .ignoresSafeArea(.container, edges: .top)
-            #else
-            glassToolbar
-                .padding(20)
-            #endif
-        }
+        #if os(macOS)
+        .toolbar { windowToolbar }
+        .background(ToolbarPressMonitor(toolTip: Self.translationToolTip, onPress: showTranslationMenu))
+        .toolbar(removing: .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        // Stays put in full screen, rather than sliding in with the title bar.
+        .windowToolbarFullScreenVisibility(.visible)
+        .focusedSceneValue(\.fullscreenControls, FullscreenControls(
+            showLyrics: viewmodel.showLyrics,
+            canSearch: viewmodel.userDefaultStorage.hasOnboarded,
+            canAdjustVolume: !viewmodel.showFullscreenSearch,
+            toggleLyrics: { viewmodel.showLyrics.toggle() },
+            search: { viewmodel.showFullscreenSearch = true },
+            adjustVolume: { viewmodel.adjustVolume(by: $0) }))
+        #endif
         .task {
             supportedLanguages = await Task.detached {
                 await LanguageAvailability().supportedLanguages

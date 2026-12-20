@@ -35,9 +35,6 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
     final class WindowView: NSView {
         var onControlsCenterY: (CGFloat) -> Void = { _ in }
         private var observers: [NSObjectProtocol] = []
-        /// True from the start of the move into full screen until the window has left it again.
-        private var isInFullScreen = false
-
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             observers.forEach(NotificationCenter.default.removeObserver)
@@ -55,6 +52,17 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
                     self.ensureFullScreenCapable(window)
                 }
             })
+            // In full screen AppKit moves the toolbar into a window of its own, with an opaque backing that
+            // toolbarBackgroundVisibility doesn't reach. There's no API for it, so hide that view; if AppKit
+            // renames either class, the black bar simply comes back.
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: .main) { notification in
+                MainActor.assumeIsolated {
+                    guard let toolbarWindow = notification.object as? NSWindow,
+                          toolbarWindow.className == "NSToolbarFullScreenWindow",
+                          let frameView = toolbarWindow.contentView?.superview else { return }
+                    Self.hideToolbarBacking(in: frameView)
+                }
+            })
             observers += [NSWindow.didBecomeKeyNotification, NSWindow.didResizeNotification]
                 .map { name in
                     NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
@@ -64,19 +72,9 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
                         }
                     }
                 }
-            // Full screen only auto-hides the titlebar when the window has no toolbar, so the
-            // toolbar (see apply) is dropped on the way in and restored on the way out.
-            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
-                MainActor.assumeIsolated {
-                    guard let self, let window else { return }
-                    self.isInFullScreen = true
-                    window.toolbar = nil
-                }
-            })
             observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                 MainActor.assumeIsolated {
                     guard let self, let window else { return }
-                    self.isInFullScreen = false
                     self.apply(to: window)
                     DispatchQueue.main.async { self.measureControls(in: window) }
                 }
@@ -84,6 +82,15 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
             DispatchQueue.main.async { [weak self, weak window] in
                 guard let self, let window else { return }
                 self.measureControls(in: window)
+            }
+        }
+
+        private static func hideToolbarBacking(in view: NSView) {
+            if view.className == "NSTitlebarBackgroundView" {
+                // Alpha, not isHidden: AppKit un-hides the view partway into full screen, which flashed black.
+                view.alphaValue = 0
+            } else {
+                view.subviews.forEach(hideToolbarBacking)
             }
         }
 
@@ -95,20 +102,16 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
 
         private func apply(to window: NSWindow) {
             ensureFullScreenCapable(window)
+            // Cleared while the view is still in this window, so it is already clear when it moves to the
+            // full-screen toolbar window.
+            if let frameView = window.contentView?.superview { Self.hideToolbarBacking(in: frameView) }
             window.styleMask.formUnion([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.titlebarSeparatorStyle = .none
-            // An empty unified toolbar is what gives a titled window the full-height titlebar,
-            // with larger, vertically centred traffic lights and the larger corner radius.
-            if !isInFullScreen, window.toolbar == nil {
-                window.toolbar = NSToolbar()
-                window.toolbarStyle = .unified
-                DispatchQueue.main.async { [weak self, weak window] in
-                    guard let self, let window else { return }
-                    self.measureControls(in: window)
-                }
-            }
+            // With the toolbar (see FullscreenView), this gives the full-height titlebar, with larger,
+            // vertically centred traffic lights and the larger corner radius.
+            window.toolbarStyle = .unified
             measureControls(in: window)
         }
 
