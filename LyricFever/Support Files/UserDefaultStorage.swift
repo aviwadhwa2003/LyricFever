@@ -57,6 +57,13 @@ class UserDefaultStorage {
 //    @DefaultsKey(userDefaultsKey: "spDcCookie")
     @ObservableUserDefault(.init(key: "spDcCookie", defaultValue: "", store: .standard))
     @ObservationIgnored var cookie: String
+
+    @ObservableUserDefault(.init(key: "appleMusicMediaUserToken", defaultValue: "", store: .standard))
+    @ObservationIgnored var appleMusicMediaUserToken: String
+    @ObservableUserDefault(.init(key: "appleMusicStorefront", defaultValue: "us", store: .standard))
+    @ObservationIgnored var appleMusicStorefront: String
+    @ObservableUserDefault(.init(key: "preferAppleMusicLyrics", defaultValue: true, store: .standard))
+    @ObservationIgnored var preferAppleMusicLyrics: Bool
     
     #if os(macOS)
     // False: Spotify, True: Apple Music

@@ -85,6 +85,9 @@ class SpotifyLyricProvider: LyricProvider {
     
     @MainActor
     func generateAccessToken() async throws {
+        guard !ViewModel.shared.userDefaultStorage.cookie.isEmpty else {
+            return
+        }
         // NEW: generate HOTP for Spotify
         // Thanks to Mxlris-LyricsX-Project and latest info
         if !isAccessTokenAlive {
@@ -133,7 +136,7 @@ class SpotifyLyricProvider: LyricProvider {
                 } catch {
                     do {
                         let errorWrap = try JSONDecoder().decode(ErrorWrapper.self, from: accessTokenData.0)
-                        if errorWrap.error.code == 401 {
+                        if errorWrap.error.code == 401 && ViewModel.shared.userDefaultStorage.appleMusicMediaUserToken.isEmpty {
                             UserDefaults().set(false, forKey: "hasOnboarded")
                         }
                     } catch {
@@ -168,6 +171,9 @@ class SpotifyLyricProvider: LyricProvider {
 
     @MainActor
     func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String? = nil, currentAlbumName: String? = nil ) async throws -> NetworkFetchReturn {
+        guard !ViewModel.shared.userDefaultStorage.cookie.isEmpty else {
+            return NetworkFetchReturn(lyrics: [], colorData: nil)
+        }
 //        try? await Task.sleep(for: .seconds(2))
         // Local file giveaway
         if trackID.count != 22 {
@@ -243,6 +249,9 @@ class SpotifyLyricProvider: LyricProvider {
     }
     
     func search(trackName: String, artistName: String) async throws -> [SongResult] {
+        guard !ViewModel.shared.userDefaultStorage.cookie.isEmpty else {
+            return []
+        }
         let appleMusicHelper = try await searchForTrackForAppleMusic(artist: artistName, track: trackName)
         guard let appleMusicHelper else {
             print("MassSearch: SpotifyLyricProvider, couldn't fetch ID for the searchTerm \(trackName) \(artistName)")
@@ -262,6 +271,9 @@ class SpotifyLyricProvider: LyricProvider {
     #if os(macOS)
     @MainActor
     func searchForTrackForAppleMusic(artist: String, track: String, album: String? = nil) async throws -> AppleMusicHelper? {
+        guard !ViewModel.shared.userDefaultStorage.cookie.isEmpty else {
+            return nil
+        }
         try await generateAccessToken()
         if let url = URL(string: "https://api-partner.spotify.com/pathfinder/v2/query") {
             var request = URLRequest(url: url)

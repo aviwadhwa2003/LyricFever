@@ -14,5 +14,5 @@ enum LyricProviderType: Int {
     case qqMusic
     case spicyLyrics
     case petitLyrics
-
+    case appleMusic
 }

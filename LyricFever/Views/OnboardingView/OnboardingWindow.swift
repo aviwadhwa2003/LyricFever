@@ -20,6 +20,10 @@ struct OnboardingWindow: View {
                 .tabItem {
                     Label("Main Settings", systemImage: "person.crop.circle")
                 }
+            AppleMusicLyricsSettingsView()
+                .tabItem {
+                    Label("Apple Music Lyrics", systemImage: "music.note")
+                }
             KaraokeSettingsView()
                 .padding(.horizontal, 100)
                  .tabItem {

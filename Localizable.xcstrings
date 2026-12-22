@@ -481,9 +481,7 @@
         }
       }
     },
-    "Buy Me A Beer (Thank You)!" : {
-
-    },
+    "Buy Me A Beer (Thank You)!" : {},
     "Change fullscreen settings here!" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1481,9 +1479,7 @@
         }
       }
     },
-    "More Options" : {
-
-    },
+    "More Options" : {},
     "More options, AirPlay delay enabled" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3236,6 +3232,406 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你已經登入咗 🙂"
+          }
+        }
+      }
+    },
+    "Apple Music Lyrics" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Music 歌词"
+          }
+        }
+      }
+    },
+    "Apple Music Synced Lyrics" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Music 原版同步歌词"
+          }
+        }
+      }
+    },
+    "Spotify Lyrics" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify 歌词"
+          }
+        }
+      }
+    },
+    "Connect Apple Music Lyrics" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接 Apple Music 歌词"
+          }
+        }
+      }
+    },
+    "Fetch official Apple Music synced TTML lyrics directly without requiring a Spotify login (automatically falls back to LRCLIB, NetEase, Kugou, and QQMusic)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接拉取 Apple Music 原版同步歌词（无需登录 Spotify，未匹配时自动回退至 LRCLIB、网易云、酷狗和 QQ 音乐）"
+          }
+        }
+      }
+    },
+    "Prefer official Apple Music synced lyrics (TTML)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "优先使用 Apple Music 原版同步歌词（TTML）"
+          }
+        }
+      }
+    },
+    "Paste Token (Recommended)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动粘贴 Token（推荐）"
+          }
+        }
+      }
+    },
+    "Web Login" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置网页登录"
+          }
+        }
+      }
+    },
+    "Connected (%@)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已配置 (%@)"
+          }
+        }
+      }
+    },
+    "Not Configured" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未配置 Token"
+          }
+        }
+      }
+    },
+    "How to get your media-user-token:" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "获取 media-user-token 步骤："
+          }
+        }
+      }
+    },
+    "1. Open music.apple.com in your browser, sign in to your Apple Account, and refresh the page." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. 在浏览器打开 music.apple.com，登录 Apple 账号并刷新页面。"
+          }
+        }
+      }
+    },
+    "2. Open Developer Tools (⌥⌘I) → Application/Storage → Cookies → music.apple.com." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2. 打开开发者工具（⌥⌘I）→ Application/存储 → Cookies → music.apple.com。"
+          }
+        }
+      }
+    },
+    "3. Copy the value of media-user-token, paste it below, and click Verify & Save." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3. 复制 media-user-token 的值，粘贴到下方并点击「验证并保存」。"
+          }
+        }
+      }
+    },
+    "3. Copy the media-user-token cookie value and paste it below." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3. 复制 media-user-token 的值并粘贴到下方。"
+          }
+        }
+      }
+    },
+    "Paste your media-user-token here..." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴 media-user-token ..."
+          }
+        }
+      }
+    },
+    "Open Apple Music on the Web" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Apple Music 网页版"
+          }
+        }
+      }
+    },
+    "Clear Token" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除 Token"
+          }
+        }
+      }
+    },
+    "Verify & Save" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证并保存"
+          }
+        }
+      }
+    },
+    "Waiting for Apple Music sign-in token..." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录完成后将自动捕获凭证..."
+          }
+        }
+      }
+    },
+    "Sign in above, then click the button to capture your token." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在上方登录后，点击右侧按钮读取登录凭证。"
+          }
+        }
+      }
+    },
+    "Capture & Verify Token" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取并验证登录凭证"
+          }
+        }
+      }
+    },
+    "Detected Track: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前检测曲目：%@"
+          }
+        }
+      }
+    },
+    "None (start playback in Apple Music)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未检测到（请先在 Apple Music 播放）"
+          }
+        }
+      }
+    },
+    "Loaded Lines: %lld" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歌词行数：%lld"
+          }
+        }
+      }
+    },
+    "Storefront: %@ · Player: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前区域：%@ · 播放器：%@"
+          }
+        }
+      }
+    },
+    "Refresh Current Track Lyrics" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即拉取当前歌曲歌词"
+          }
+        }
+      }
+    },
+    "Apple Music token cleared." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已清除 Apple Music Token。"
+          }
+        }
+      }
+    },
+    "No media-user-token detected yet. Make sure you are signed in, or switch to Paste Token." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂未检测到 media-user-token，请确认已完成登录，或切换到「手动粘贴 Token」。"
+          }
+        }
+      }
+    },
+    "Connected to Apple Music (Storefront: %@). Fetching lyrics..." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证成功！已连接 Apple Music（区域：%@），正在拉取歌词..."
+          }
+        }
+      }
+    },
+    "Verification failed: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证失败：%@"
+          }
+        }
+      }
+    },
+    "Could not read current track from Apple Music. Ensure playback is active and Automation permission is granted." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能读取 Apple Music 正在播放的曲目，请确认正在播放且已授予自动化控制权限。"
+          }
+        }
+      }
+    },
+    "Loaded %lld synced lyric lines!" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成功拉取 %lld 行同步歌词！"
+          }
+        }
+      }
+    },
+    "Connected to Apple Music, but no synced lyrics were found for the current track." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已连接 Apple Music，但未匹配到当前歌曲的同步歌词。"
+          }
+        }
+      }
+    },
+    "Failed to refresh lyrics: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新歌词失败：%@"
+          }
+        }
+      }
+    },
+    "Apple Music media-user-token is not configured." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未配置 Apple Music media-user-token。"
+          }
+        }
+      }
+    },
+    "Unable to fetch Apple Music web developer token. Please check your network connection." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法获取 Apple Music 网页端 Developer Token，请检查网络连接。"
+          }
+        }
+      }
+    },
+    "Apple Music token is invalid or expired. Please sign in again or update your media-user-token." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Music Token 无效或已过期，请重新登录或更新 media-user-token。"
+          }
+        }
+      }
+    },
+    "Apple Music API returned HTTP status %lld." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Music 接口返回异常状态码：%lld。"
+          }
+        }
+      }
+    },
+    "No matching track found in the Apple Music catalog." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未在 Apple Music 曲库匹配到当前歌曲。"
           }
         }
       }

@@ -66,10 +66,17 @@ import MediaRemoteAdapter
                     print("Apple Music Artwork Workaround: Ignoring No Artwork")
                     return
                 }
-                guard data?.payload.applicationName == "Music" else {
+                let isAppleMusic = (data?.payload.bundleIdentifier == "com.apple.Music")
+                    || (data?.payload.applicationName == "Music")
+                guard isAppleMusic else {
                     return
                 }
                 self.artworkImage = artwork
+                let colorInt = artwork.findWhiteTextLegibleMostSaturatedDominantColor()
+                self.currentBackground = self.intToRGB(colorInt)
+                if let currentlyPlaying = self.currentlyPlaying {
+                    ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: colorInt)
+                }
             }
             // This will only be called for Apple Music events
         }
@@ -276,6 +283,7 @@ import MediaRemoteAdapter
         currentPlayerInstance.isRunning
     }
     
+    var appleMusicLyricProvider = AppleMusicLyricProvider()
     var spotifyLyricProvider = SpotifyLyricProvider()
     var lRCLyricProvider = LRCLIBLyricProvider()
     var netEaseLyricProvider = NetEaseLyricProvider()
@@ -286,10 +294,10 @@ import MediaRemoteAdapter
     #if os(macOS)
     var localFileUploadProvider = LocalFileUploadProvider()
     #endif
-    @ObservationIgnored lazy var allNetworkLyricProviders: [LyricProvider] = [spotifyLyricProvider, spicyLyricsProvider, lRCLyricProvider, netEaseLyricProvider, kugouLyricProvider, qqMusicLyricProvider, petitLyricsProvider]
+    @ObservationIgnored lazy var allNetworkLyricProviders: [LyricProvider] = [appleMusicLyricProvider, spotifyLyricProvider, spicyLyricsProvider, lRCLyricProvider, netEaseLyricProvider, kugouLyricProvider, qqMusicLyricProvider, petitLyricsProvider]
     
     // custom order because LRCLIB is tweaking for the time being
-    @ObservationIgnored lazy var allNetworkLyricProvidersForSearch: [LyricProvider] = [spotifyLyricProvider, spicyLyricsProvider, netEaseLyricProvider, lRCLyricProvider, kugouLyricProvider, qqMusicLyricProvider, petitLyricsProvider]
+    @ObservationIgnored lazy var allNetworkLyricProvidersForSearch: [LyricProvider] = [appleMusicLyricProvider, spotifyLyricProvider, spicyLyricsProvider, netEaseLyricProvider, lRCLyricProvider, kugouLyricProvider, qqMusicLyricProvider, petitLyricsProvider]
     
     var isFirstFetch = true
     
@@ -336,8 +344,8 @@ import MediaRemoteAdapter
             return
         }
         #endif
-        if userDefaultStorage.cookie.count == 0 {
-            print("Setting hasOnboarded to false due to empty cookie")
+        if userDefaultStorage.cookie.isEmpty && userDefaultStorage.appleMusicMediaUserToken.isEmpty {
+            print("Setting hasOnboarded to false due to empty Spotify cookie and Apple Music token")
             userDefaultStorage.hasOnboarded = false
             return
         }
@@ -1141,6 +1149,17 @@ extension ViewModel {
     }
     
     func appleMusicFetch() async throws {
+        // When Apple Music native lyrics are preferred and configured, bypass Spotify ID mapping
+        // and use a dedicated Apple Music cache key so we preserve native track metadata and avoid stale Spotify cache.
+        if userDefaultStorage.preferAppleMusicLyrics && !userDefaultStorage.appleMusicMediaUserToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let baseID = currentlyPlayingAppleMusicPersistentID ?? appleMusicPlayer.alternativeID ?? ""
+            if !baseID.isEmpty, !Task.isCancelled {
+                let amCacheID = "am_\(baseID)"
+                print("Apple Music Native Lyrics Mode: setting currentlyPlaying to \(amCacheID)")
+                self.currentlyPlaying = amCacheID
+                return
+            }
+        }
         // check coredata for apple music persistent id -> spotify id mapping
         if let coreDataSpotifyID = fetchSpotifyIDFromPersistentIDCoreData() {
             if !Task.isCancelled {
@@ -1154,6 +1173,14 @@ extension ViewModel {
     }
     
     func appleMusicNetworkFetch() async throws {
+        if userDefaultStorage.preferAppleMusicLyrics && !userDefaultStorage.appleMusicMediaUserToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let baseID = currentlyPlayingAppleMusicPersistentID ?? appleMusicPlayer.alternativeID ?? ""
+            if !baseID.isEmpty {
+                try Task.checkCancellation()
+                self.currentlyPlaying = "am_\(baseID)"
+                return
+            }
+        }
         isFetching = true
 //        do {
 //            print("Apple Music Network Fetch: 3 second sleep")

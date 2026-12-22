@@ -22,8 +22,8 @@ enum ButtonState {
                     // Use the color with desired opacity
                     return AnyShapeStyle(bg.opacity(0.8))
                 } else {
-                    // Fall back to a material; set opacity on the shape usage, not here
-                    return AnyShapeStyle(.primary)
+                    // Fall back to a legible tint instead of white (.primary)
+                    return AnyShapeStyle(Color.accentColor.opacity(0.8))
                 }
             case .disabled:
                 return AnyShapeStyle(.thickMaterial)
