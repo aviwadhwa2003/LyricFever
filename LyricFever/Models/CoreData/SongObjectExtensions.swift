@@ -25,6 +25,8 @@ extension SongObject {
     /// [word-sync] Per-word timings, JSON-encoded and aligned with `lyricsTimestamps` (see
     /// `SongObject.wordTimingsData(for:)`). nil for line-synced lyrics.
     @NSManaged public var lyricsWordTimings: Data?
+    /// Which provider the lyrics came from. nil for lyrics saved before this was recorded.
+    @NSManaged public var provider: String?
 
 }
 
