@@ -99,13 +99,16 @@ struct SearchWindow: View {
                         viewmodel.currentlyPlayingLyricsIndex = nil
                     }
                     
+                    // Saved first: showing them reads the provider back.
+                    if let spotifyID = viewmodel.currentlyPlaying {
+                        // thats how i save to coredata
+                        let _ = SongObject(from: cleanLyrics, with: viewmodel.coreDataContainer.viewContext, trackID: spotifyID, trackName: trackName, provider: selectedLyricLyric.lyricType)
+                        viewmodel.saveCoreData()
+                    }
                     viewmodel.setNewLyricsColorTranslationRomanizationAndStartUpdater(with: cleanLyrics)
-                    guard let spotifyID = viewmodel.currentlyPlaying else {
+                    guard viewmodel.currentlyPlaying != nil else {
                         return
                     }
-                    // thats how i save to coredata
-                    let _ = SongObject(from: cleanLyrics, with: viewmodel.coreDataContainer.viewContext, trackID: spotifyID, trackName: trackName)
-                    viewmodel.saveCoreData()
                     lyricsAreApplied = true
                 } label: {
                     Label(lyricsAreApplied ? "Lyrics were applied!" : "Click to Use", systemImage: "checkmark")

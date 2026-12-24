@@ -250,6 +250,8 @@ import MediaRemoteAdapter
     
     // Async Tasks (Lyrics fetch, Apple Music -> Spotify ID fetch, Lyrics Updater)
     private var currentFetchTask: Task<[LyricLine], Error>?
+    /// The provider of the displayed lyrics, as saved with them.
+    private(set) var currentLyricsSource: String?
     private var currentLyricsUpdaterTask: Task<Void,Error>?
     private var currentLyricsDriftFix: Task<Void,Error>?
     var isFetching = false
@@ -432,7 +434,7 @@ import MediaRemoteAdapter
                     amplitude.track(eventType: "\(networkLyricProvider.providerName) Fetch")
                     print("FetchAllNetworkLyrics: returning lyrics from \(networkLyricProvider.providerName)")
                     // thats how i save to coredata
-                    let _ = SongObject(from: lyrics.lyrics, with: coreDataContainer.viewContext, trackID: currentlyPlaying, trackName: currentlyPlayingName)
+                    let _ = SongObject(from: lyrics.lyrics, with: coreDataContainer.viewContext, trackID: currentlyPlaying, trackName: currentlyPlayingName, provider: networkLyricProvider.providerName)
                     saveCoreData()
                     return lyrics
                 } else if networkLyricProvider is SpotifyLyricProvider {
@@ -1092,6 +1094,12 @@ import MediaRemoteAdapter
         }
     }
     
+    private func savedSong(for trackID: String) -> SongObject? {
+        let fetchRequest: NSFetchRequest<SongObject> = SongObject.fetchRequest()
+        fetchRequest.predicate = NSPredicate(format: "id == %@", trackID)
+        return try? coreDataContainer.viewContext.fetch(fetchRequest).first
+    }
+
     func fetchFromCoreData(for trackID: String) -> [LyricLine]? {
         let fetchRequest: NSFetchRequest<SongObject> = SongObject.fetchRequest()
         fetchRequest.predicate = NSPredicate(format: "id == %@", trackID) // Replace trackID with the desired value
@@ -1151,6 +1159,7 @@ import MediaRemoteAdapter
     #if os(macOS)
     func setNewLyricsColorTranslationRomanizationAndStartUpdater(with newLyrics: [LyricLine]) {
         currentlyPlayingLyrics = newLyrics
+        currentLyricsSource = currentlyPlaying.flatMap { savedSong(for: $0)?.provider }
         setBackgroundColor()
         fetchTranslationSourceLanguage()
         let _ = reloadTranslationConfigIfTranslating()
@@ -1172,13 +1181,14 @@ import MediaRemoteAdapter
         let duration = self.duration
         let localLyrics = try await localFileUploadProvider.localFetch(for: currentlyPlaying, currentlyPlayingName)
         let cleanLyrics = NetworkFetchReturn(lyrics: localLyrics, colorData: nil).processed(withSongName: currentlyPlayingName, duration: duration).lyrics
+        // thats how i save to coredata
+        let _ = SongObject(from: cleanLyrics, with: coreDataContainer.viewContext, trackID: currentlyPlaying, trackName: currentlyPlayingName, provider: "Local File")
+        saveCoreData()
+        
+        // Saved first: showing them reads the provider back.
         if self.currentlyPlaying == currentlyPlaying {
             setNewLyricsColorTranslationRomanizationAndStartUpdater(with: cleanLyrics)
         }
-        
-        // thats how i save to coredata
-        let _ = SongObject(from: cleanLyrics, with: coreDataContainer.viewContext, trackID: currentlyPlaying, trackName: currentlyPlayingName)
-        saveCoreData()
     }
     #endif
     
