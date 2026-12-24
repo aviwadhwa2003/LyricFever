@@ -420,7 +420,12 @@ import MediaRemoteAdapter
                     print("FetchAllNetworkLyrics: cancelled, discarding the result from \(networkLyricProvider.providerName)")
                     return NetworkFetchReturn(lyrics: [], colorData: nil)
                 }
-                if !lyrics.lyrics.isEmpty {
+                if lyrics.isInstrumental {
+                    amplitude.track(eventType: "\(networkLyricProvider.providerName) Instrumental")
+                    print("FetchAllNetworkLyrics: \(networkLyricProvider.providerName) says this song is instrumental, not asking other providers")
+                    try saveAsInstrumental(trackID: currentlyPlaying, trackName: currentlyPlayingName)
+                    return lyrics
+                } else if !lyrics.lyrics.isEmpty {
                     amplitude.track(eventType: "\(networkLyricProvider.providerName) Fetch")
                     print("FetchAllNetworkLyrics: returning lyrics from \(networkLyricProvider.providerName)")
                     // thats how i save to coredata
@@ -1123,20 +1128,24 @@ import MediaRemoteAdapter
         currentFetchTask?.cancel()
         isFetching = false
         do {
-            let fetchRequest: NSFetchRequest<SongObject> = SongObject.fetchRequest()
-            fetchRequest.predicate = NSPredicate(format: "id == %@", trackID)
-            if let object = try coreDataContainer.viewContext.fetch(fetchRequest).first {
-                object.lyricsTimestamps.removeAll()
-                object.lyricsWords.removeAll()
-            } else {
-                let _ = SongObject(from: [], with: coreDataContainer.viewContext, trackID: trackID, trackName: trackName)
-            }
-            try coreDataContainer.viewContext.save()
+            try saveAsInstrumental(trackID: trackID, trackName: trackName)
             print("Instrumental: marked \(trackName) (\(trackID)) as instrumental")
             clearDisplayedLyrics()
         } catch {
             print("Error marking song as instrumental: \(error)")
         }
+    }
+
+    private func saveAsInstrumental(trackID: String, trackName: String) throws {
+        let fetchRequest: NSFetchRequest<SongObject> = SongObject.fetchRequest()
+        fetchRequest.predicate = NSPredicate(format: "id == %@", trackID)
+        if let object = try coreDataContainer.viewContext.fetch(fetchRequest).first {
+            object.lyricsTimestamps.removeAll()
+            object.lyricsWords.removeAll()
+        } else {
+            let _ = SongObject(from: [], with: coreDataContainer.viewContext, trackID: trackID, trackName: trackName)
+        }
+        try coreDataContainer.viewContext.save()
     }
 
     // Albums marked instrumental, as "artist|album" (lowercased). Songs on them skip every lyric
