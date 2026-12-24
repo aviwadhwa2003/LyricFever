@@ -239,6 +239,7 @@ struct FullscreenView: View {
                 #if os(macOS)
                 Image(nsImage: artworkImage)
                     .resizable()
+                    .scaledToFit() // some covers aren't square
                     .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
                     .frame(width: artworkSide, height: artworkSide)
@@ -247,6 +248,7 @@ struct FullscreenView: View {
                 #else
                 Image(uiImage: artworkImage)
                     .resizable()
+                    .scaledToFit() // some covers aren't square
                     .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
                     .frame(width: artworkSide, height: artworkSide)
