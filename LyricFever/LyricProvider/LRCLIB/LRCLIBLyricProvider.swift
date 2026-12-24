@@ -46,7 +46,7 @@ class LRCLIBLyricProvider: LyricProvider {
             throw URLError(.badServerResponse)
         }
         let lrcLyrics = try JSONDecoder().decode(LRCLIBLyrics.self, from: urlResponseAndData.0)
-        return NetworkFetchReturn(lyrics: lrcLyrics.lyrics, colorData: nil)
+        return NetworkFetchReturn(lyrics: lrcLyrics.lyrics, colorData: nil, isInstrumental: lrcLyrics.instrumental)
     }
     
     func fetchNetworkLyrics2(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {

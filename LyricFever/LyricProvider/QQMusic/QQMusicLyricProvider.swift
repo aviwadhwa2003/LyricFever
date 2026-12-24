@@ -91,6 +91,12 @@ class QQMusicLyricProvider: LyricProvider {
             ]
             guard conditions.filter({ $0 }).count >= 1 else { continue }
             guard let lyrics = try? await lyricLines(forMusicID: musicID), !lyrics.isEmpty else { continue }
+            if lyrics.isInstrumentalPlaceholder {
+                if isSameTitleAndArtist(trackName, currentlyPlayingArtist, as: item.name, by: item.singer) {
+                    return NetworkFetchReturn(lyrics: [], colorData: nil, isInstrumental: true)
+                }
+                continue
+            }
             return NetworkFetchReturn(lyrics: lyrics, colorData: nil)
         }
         return NetworkFetchReturn(lyrics: [], colorData: nil)
