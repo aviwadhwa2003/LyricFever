@@ -486,8 +486,8 @@ import MediaRemoteAdapter
     }
     
     private var fallbackArtworkForCurrentTrack: NSImage? {
-        // MediaRemote supplies Apple Music's cover. A track with no Spotify match gets no Spotify colour, so use the cover's
-        if currentPlayer == .appleMusic, currentlyPlaying?.count != 22 {
+        // MediaRemote supplies Apple Music's cover. Used when the lyric provider has no colour of its own
+        if currentPlayer == .appleMusic {
             return artworkImage
         }
         guard let artworkImage, let fallbackArtworkTrackID, fallbackArtworkTrackID == currentlyPlaying else {
@@ -1384,7 +1384,7 @@ extension ViewModel {
             return nil
         }
         let found = try await spotifyLyricProvider.searchForTracks(artist: currentlyPlayingArtist, track: currentlyPlayingName)
-        return SpotifyTrackMatcher.matches(in: found, title: currentlyPlayingName, artist: currentlyPlayingArtist, durationMS: appleMusicPlayer.duration).first
+        return found.firstMatch(durationMS: appleMusicPlayer.duration)
     }
 }
 #endif
