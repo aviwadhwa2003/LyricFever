@@ -173,6 +173,7 @@
       }
     },
     "%lld%%" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -261,6 +262,7 @@
       }
     },
     "Album Name" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -372,6 +374,7 @@
       }
     },
     "Artist Name" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -968,6 +971,9 @@
         }
       }
     },
+    "Hide lyric fetch errors" : {
+
+    },
     "Hide lyrics (⌘ + H)" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1013,6 +1019,7 @@
       }
     },
     "I download lyrics from Spotify (and use LRCLIB and NetEase as backups)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -1033,6 +1040,9 @@
           }
         }
       }
+    },
+    "I download lyrics from Spotify (and use LRCLIB, NetEase, Kugou, and QQMusic as backups)" : {
+
     },
     "Increase volume by 5 (Up Arrow)" : {
       "localizations" : {
@@ -1232,6 +1242,9 @@
         }
       }
     },
+    "Lyric fetch error — click for details" : {
+
+    },
     "Lyric Fever: Fullscreen" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1327,6 +1340,7 @@
       }
     },
     "Lyric Provider" : {
+      "extractionState" : "stale",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -1435,6 +1449,12 @@
           }
         }
       }
+    },
+    "Mark Album as Instrumental" : {
+
+    },
+    "Mark Song as Instrumental" : {
+
     },
     "Menubar Size" : {
       "localizations" : {
@@ -2469,6 +2489,9 @@
           }
         }
       }
+    },
+    "Song options" : {
+
     },
     "Source Language" : {
       "localizations" : {
