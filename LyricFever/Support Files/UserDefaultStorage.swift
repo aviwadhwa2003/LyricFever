@@ -38,6 +38,9 @@ class UserDefaultStorage {
     @ObservationIgnored var spotifyConnectDelayCount: Int
     @ObservableUserDefault(.init(key: "hasMigrated", defaultValue: false, store: .standard))
     @ObservationIgnored var hasMigrated: Bool
+
+    @ObservableUserDefault(.init(key: "hasRemovedNowPlayingLines", defaultValue: false, store: .standard))
+    @ObservationIgnored var hasRemovedNowPlayingLines: Bool
     
     // User setting: use album art color or user-set currentBackground
     @ObservableUserDefault(.init(key: "karaoke", defaultValue: true, store: .standard))

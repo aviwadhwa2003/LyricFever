@@ -351,6 +351,7 @@ import MediaRemoteAdapter
         }
         #if os(macOS)
         migrateTimestampsIfNeeded(context: coreDataContainer.viewContext)
+        removeSavedNowPlayingLines(context: coreDataContainer.viewContext)
         
         
         // Check if user must urgently update (overrides menubar)
@@ -420,7 +421,7 @@ import MediaRemoteAdapter
                     print("FetchAllNetworkLyrics: cancelled, discarding the result from \(networkLyricProvider.providerName)")
                     return NetworkFetchReturn(lyrics: [], colorData: nil)
                 }
-                if !lyrics.lyrics.isEmpty {
+                if NetworkFetchReturn.areUsable(lyrics.lyrics) {
                     amplitude.track(eventType: "\(networkLyricProvider.providerName) Fetch")
                     print("FetchAllNetworkLyrics: returning lyrics from \(networkLyricProvider.providerName)")
                     // thats how i save to coredata
@@ -553,6 +554,29 @@ import MediaRemoteAdapter
         }
     }
     
+    /// Lyrics saved from Search or a file used to end with an added "Now Playing: <title>" line.
+    /// Removes it, once; only a last line that is exactly that, so no real lyric can go.
+    func removeSavedNowPlayingLines(context: NSManagedObjectContext) {
+        guard !userDefaultStorage.hasRemovedNowPlayingLines else { return }
+        let fetchRequest: NSFetchRequest<SongObject> = SongObject.fetchRequest()
+        do {
+            for object in try context.fetch(fetchRequest) {
+                guard object.lyricsWords.count > 1, object.lyricsWords.count == object.lyricsTimestamps.count,
+                      object.lyricsWords.last == "Now Playing: \(object.title)"
+                else { continue }
+                object.lyricsWords.removeLast()
+                object.lyricsTimestamps.removeLast()
+            }
+            if context.hasChanges {
+                try context.save()
+            }
+            // Only once saved, so that a failure is tried again at the next launch
+            userDefaultStorage.hasRemovedNowPlayingLines = true
+        } catch {
+            print("Error removing saved Now Playing lines: \(error)")
+        }
+    }
+
     // Runs once user has completed Spotify log-in. Attempt to extract cookie
     func checkIfLoggedIn() {
         WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
@@ -850,12 +874,7 @@ import MediaRemoteAdapter
                 if currentTime < currentlyPlayingLyrics[currentlyPlayingLyricsIndex].startTimeMS {
                     return currentlyPlayingLyrics.firstIndex(where: {$0.startTimeMS > currentTime})
                 }
-                // we've reached the end of the song, we're past the last lyric
-                //TODO: remove these
-                #if os(macOS)
-                currentlyPlayingAppleMusicPersistentID = nil
-                #endif
-                currentlyPlaying = nil
+                // Past the last lyric: there is nothing left to wait for, though the song plays on.
                 return nil
             }
             else if  currentTime > currentlyPlayingLyrics[currentlyPlayingLyricsIndex].startTimeMS, currentTime < currentlyPlayingLyrics[newIndex].startTimeMS {
@@ -870,9 +889,29 @@ import MediaRemoteAdapter
     
     func lyricUpdater() async throws {
         repeat {
-            guard let currentTime = currentPlayerInstance.currentTime, let lastIndex: Int = upcomingIndex(currentTime) else {
+            guard let currentTime = currentPlayerInstance.currentTime else {
                 stopLyricUpdater()
                 return
+            }
+            guard let lastIndex: Int = upcomingIndex(currentTime) else {
+                // No line left to wait for: the last one stays current. Keep looking now and then, as
+                // nothing else says when the song repeats or is rewound, and at the song's end.
+                guard let last = currentlyPlayingLyrics.indices.last else {
+                    stopLyricUpdater()
+                    return
+                }
+                currentlyPlayingLyricsIndex = last
+                self.currentTime = CurrentTimeWithStoredDate(currentTime: currentTime)
+                var wait: Double = 5000
+                if let duration = currentPlayerInstance.duration, Double(duration) > currentTime {
+                    wait = min(wait, Double(duration) - currentTime + 200)
+                }
+                try await Task.sleep(nanoseconds: UInt64(1000000*wait))
+                continue
+            }
+            // Back before the current line (a repeat or a rewind): the line before the next one is current
+            if let current = currentlyPlayingLyricsIndex, lastIndex <= current {
+                currentlyPlayingLyricsIndex = lastIndex > 0 ? lastIndex-1 : nil
             }
             // If there is no current index (perhaps lyric updater started late and we're mid-way of the first lyric, or the user scrubbed and our index is expired)
             // Then we set the current index to the one before our anticipated index
@@ -906,13 +945,10 @@ import MediaRemoteAdapter
         }
         // If an index exists, we're unpausing: meaning we must instantly find the current lyric
         if currentlyPlayingLyricsIndex != nil {
-            guard let currentTime = currentPlayerInstance.currentTime, let lastIndex: Int = upcomingIndex(currentTime) else {
-                stopLyricUpdater()
-                return
-            }
             // If there is no current index (perhaps lyric updater started late and we're mid-way of the first lyric, or the user scrubbed and our index is expired)
-            // Then we set the current index to the one before our anticipated index
-            if lastIndex > 0 {
+            // Then we set the current index to the one before our anticipated index. There is none past
+            // the last line, which lyricUpdater handles.
+            if let currentTime = currentPlayerInstance.currentTime, let lastIndex = upcomingIndex(currentTime), lastIndex > 0 {
                 currentlyPlayingLyricsIndex = lastIndex-1
             }
         } else {
@@ -1057,11 +1093,7 @@ import MediaRemoteAdapter
                 throw FetchError.staleTrack
             }
             
-            guard let duration = currentPlayerInstance.duration else {
-                print("FetchLyrics: Couldn't access current player duration. Giving up on netwokr fetch")
-                return []
-            }
-            networkLyrics = networkLyrics.processed(withSongName: trackName, duration: duration)
+            networkLyrics = networkLyrics.withoutBlankLines()
             
             // verify non-stale trackID
             if initiatingTrackID == self.currentlyPlaying {
@@ -1179,6 +1211,11 @@ import MediaRemoteAdapter
                 // Found the SongObject with the matching trackID
                 let lyricsArray = zip(songObject.lyricsTimestamps, songObject.lyricsWords).map { LyricLine(startTime: $0, words: $1) }
                 print("Found SongObject with ID:", songObject.id)
+                // A placeholder saved earlier counts as not found, so the providers are asked again. An
+                // empty list is different: it marks a deleted or instrumental song.
+                if !lyricsArray.isEmpty, !NetworkFetchReturn.areUsable(lyricsArray) {
+                    return nil
+                }
                 return lyricsArray
             } else {
                 // No SongObject found with the given trackID
@@ -1248,7 +1285,7 @@ import MediaRemoteAdapter
         }
         let duration = self.duration
         let localLyrics = try await localFileUploadProvider.localFetch(for: currentlyPlaying, currentlyPlayingName)
-        let cleanLyrics = NetworkFetchReturn(lyrics: localLyrics, colorData: nil).processed(withSongName: currentlyPlayingName, duration: duration).lyrics
+        let cleanLyrics = NetworkFetchReturn(lyrics: localLyrics, colorData: nil).withoutBlankLines().lyrics
         if self.currentlyPlaying == currentlyPlaying {
             setNewLyricsColorTranslationRomanizationAndStartUpdater(with: cleanLyrics)
         }
