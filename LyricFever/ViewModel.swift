@@ -1182,7 +1182,8 @@ import MediaRemoteAdapter
                 // Found the SongObject with the matching trackID
                 let lyricsArray = zip(songObject.lyricsTimestamps, songObject.lyricsWords).map { LyricLine(startTime: $0, words: $1) }
                 print("Found SongObject with ID:", songObject.id)
-                return lyricsArray
+                // lyrics are saved as the provider sent them, so credits are stripped on the way out too
+                return CreditLineFilter.strip(lyricsArray, songName: songObject.title)
             } else {
                 // No SongObject found with the given trackID
                 print("No SongObject found with the provided trackID. \(trackID)")
