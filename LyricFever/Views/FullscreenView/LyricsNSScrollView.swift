@@ -98,6 +98,29 @@ private func rowHeight(primary: String, translation: String?, cellWidth: CGFloat
     return max(h, 50 * lyricScale)
 }
 
+/// The text inside the brackets when one pair encloses the entire line, e.g. "(yeah, yeah)";
+/// nil otherwise, including for "(oh) stay (oh)". Such a line is aligned to the right
+/// and stays at the lyric's own size.
+private func wholeLineBracketContent(of text: String) -> String? {
+    let trimmed = text.trimmingCharacters(in: .whitespaces)
+    let openers: Set<Character> = ["(", "（"]
+    let closers: Set<Character> = [")", "）"]
+    guard let first = trimmed.first, openers.contains(first),
+          let last = trimmed.last, closers.contains(last) else { return nil }
+
+    // The opening bracket has to close at the very end.
+    var depth = 0
+    for (offset, character) in trimmed.enumerated() {
+        if openers.contains(character) { depth += 1 }
+        if closers.contains(character) { depth -= 1 }
+        if depth == 0, offset < trimmed.count - 1 { return nil }
+    }
+    guard depth == 0 else { return nil }
+
+    let content = String(trimmed.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+    return content.isEmpty ? nil : content
+}
+
 // MARK: - Lyric cell view (fully frame-based — NO Auto Layout on labels)
 
 class LyricCellView: NSView {
@@ -218,6 +241,7 @@ class LyricCellView: NSView {
             let ghost = NSTextField(labelWithString: old.text)
             ghost.font = translationFont
             ghost.textColor = translationLabel.textColor
+            ghost.alignment = translationLabel.alignment
             ghost.alphaValue = old.alpha
             ghost.maximumNumberOfLines = 0
             ghost.lineBreakMode = .byWordWrapping
@@ -259,9 +283,13 @@ class LyricCellView: NSView {
                    isCurrentLine: Bool, isLastLine: Bool, isPastLine: Bool,
                    blurRadius: CGFloat, animationDelay: Double = 0,
                    skipAnimations: Bool = false) {
-        primaryLabel.stringValue = primaryText
+        // A line that is bracketed as a whole keeps the lyric's size and only moves to the right.
+        let wholeLineContent = wholeLineBracketContent(of: primaryText)
+        primaryLabel.alignment = wholeLineContent == nil ? .natural : .right
+        translationLabel.alignment = primaryLabel.alignment
+        primaryLabel.stringValue = wholeLineContent ?? primaryText
         if let t = translationText, !t.isEmpty {
-            translationLabel.stringValue = t
+            translationLabel.stringValue = wholeLineContent == nil ? t : wholeLineBracketContent(of: t) ?? t
             translationLabel.isHidden = false
         } else {
             translationLabel.isHidden = true
@@ -698,7 +726,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 else if !self.chineseConversionLyrics.isEmpty { primaryText = self.chineseConversionLyrics[0] }
                 else                                          { primaryText = first.words }
                 // Anchored by the lyric itself, so the translation under it doesn't count.
-                let firstH   = rowHeight(primary: primaryText, translation: nil, cellWidth: docW)
+                let firstH   = rowHeight(primary: wholeLineBracketContent(of: primaryText) ?? primaryText, translation: nil, cellWidth: docW)
                 let cellMidY = dv.topPadding + firstH / 2
                 let visH     = sv.contentView.bounds.height
                 let anchor   = (visH - 150) / 2
