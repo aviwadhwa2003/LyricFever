@@ -20,6 +20,7 @@ import SwiftUI
 private var lyricScale: CGFloat = 1
 private var primaryFont     = NSFont.boldSystemFont(ofSize: 51)
 private var translationFont = NSFont.systemFont(ofSize: 33, weight: .semibold)
+private var annotationFont  = NSFont.boldSystemFont(ofSize: 51 * 0.58)
 private var cellPad:     CGFloat = 26
 private var labelGap:    CGFloat = 3
 private var trailInset:  CGFloat = 50
@@ -28,6 +29,7 @@ private func setLyricScale(_ scale: CGFloat) {
     lyricScale = scale
     primaryFont     = NSFont.boldSystemFont(ofSize: 51 * scale)
     translationFont = NSFont.systemFont(ofSize: 33 * scale, weight: .semibold)
+    annotationFont  = NSFont.boldSystemFont(ofSize: 51 * scale * 0.58)
     cellPad    = 26 * scale
     labelGap   = 3 * scale
     trailInset = 50 * scale
@@ -88,12 +90,16 @@ private func labelHeight(_ text: String, font: NSFont, width: CGFloat) -> CGFloa
 }
 
 /// Total height for one lyric cell at the given cell width.
-private func rowHeight(primary: String, translation: String?, cellWidth: CGFloat) -> CGFloat {
+private func rowHeight(primary: String, translation: String?,
+                        annotation: String? = nil, cellWidth: CGFloat) -> CGFloat {
     let textW = cellWidth - 2 * cellPad
     guard textW > 0 else { return cellPad * 2 + 50 * lyricScale }
     var h = textHeight(primary, font: primaryFont, width: textW) + 2 * cellPad
     if let t = translation, !t.isEmpty {
         h += textHeight(t, font: translationFont, width: textW) + labelGap
+    }
+    if let a = annotation, !a.isEmpty {
+        h += textHeight(a, font: annotationFont, width: textW) + labelGap
     }
     return max(h, 50 * lyricScale)
 }
@@ -106,6 +112,11 @@ class LyricCellView: NSView {
     // whose constant changes would propagate to SwiftUI's hosting view and loop.
     let primaryLabel     = NSTextField(labelWithString: "")
     let translationLabel = NSTextField(labelWithString: "")
+    let annotationLabel  = NSTextField(labelWithString: "")
+
+    /// Whether the current annotation (if any) sits above or below the main lyric text.
+    /// nil when there's no bracket-derived annotation for this line.
+    private(set) var annotationPosition: AnnotationPosition? = nil
 
     private var lastIsCurrentLine: Bool = false
     private var lastBlurRadius:    CGFloat = 0.0
@@ -117,7 +128,7 @@ class LyricCellView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = false
-        for label in [primaryLabel, translationLabel] {
+        for label in [primaryLabel, translationLabel, annotationLabel] {
             label.isBezeled      = false
             label.drawsBackground = false
             label.isEditable     = false
@@ -134,6 +145,12 @@ class LyricCellView: NSView {
         // Clearly secondary to the lyric: ~65% of its size, at 70% white (the cell's own alpha
         // still dims it further on inactive lines).
         translationLabel.alphaValue = 0.7
+        annotationLabel.font = annotationFont
+        // No fixed alpha here: NSView alpha compounds with the cell's own alphaValue, so a
+        // fixed dimming here made the annotation visibly duller than the main text even
+        // while the cell itself was fully active (alphaValue 1.0). Match primaryLabel and
+        // let the cell-level active/inactive alpha be the only thing that dims it.
+        annotationLabel.isHidden = true
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -141,6 +158,7 @@ class LyricCellView: NSView {
     func applyScale() {
         primaryLabel.font     = primaryFont
         translationLabel.font = translationFont
+        annotationLabel.font  = annotationFont
         layoutLabels()
     }
 
@@ -153,6 +171,14 @@ class LyricCellView: NSView {
         guard textW > 0 else { return }
         var y = cellPad
 
+        let showAnnotation = !annotationLabel.isHidden && !annotationLabel.stringValue.isEmpty
+
+        if showAnnotation, annotationPosition == .above {
+            let ah = textHeight(annotationLabel.stringValue, font: annotationFont, width: textW)
+            annotationLabel.frame = NSRect(x: cellPad, y: y, width: textW, height: ah)
+            y += ah + labelGap
+        }
+
         let ph = textHeight(primaryLabel.stringValue, font: primaryFont, width: textW)
         primaryLabel.frame = NSRect(x: cellPad, y: y, width: textW, height: ph)
         y += ph
@@ -162,6 +188,12 @@ class LyricCellView: NSView {
             let th = textHeight(translationLabel.stringValue, font: translationFont, width: textW)
             translationLabel.frame = NSRect(x: cellPad, y: y, width: textW, height: th)
             y += th
+        }
+
+        if showAnnotation, annotationPosition == .below {
+            y += labelGap
+            let ah = textHeight(annotationLabel.stringValue, font: annotationFont, width: textW)
+            annotationLabel.frame = NSRect(x: cellPad, y: y, width: textW, height: ah)
         }
     }
 
@@ -251,7 +283,8 @@ class LyricCellView: NSView {
         }
     }
 
-    /// Vertical centre of the lyric itself, without the translation under it. The line is anchored by this, so showing or hiding
+    /// Vertical centre of the lyric itself (any leading aside and the main text), without the
+    /// translation or a trailing aside under it. The line is anchored by this, so showing or hiding
     /// a translation leaves the lyric where it is and only moves what is below it.
     var anchorMidY: CGFloat { (primaryLabel.frame.maxY + cellPad) / 2 }
 
@@ -259,7 +292,21 @@ class LyricCellView: NSView {
                    isCurrentLine: Bool, isLastLine: Bool, isPastLine: Bool,
                    blurRadius: CGFloat, animationDelay: Double = 0,
                    skipAnimations: Bool = false) {
-        primaryLabel.stringValue = primaryText
+        // A leading or trailing bracketed aside is split out into its own smaller line, with or
+        // without a translation (the translation covers the main text only).
+        if let extracted = extractBracketAnnotation(from: primaryText) {
+            primaryLabel.stringValue = extracted.main
+            annotationLabel.stringValue = extracted.annotation
+            annotationLabel.isHidden = false
+            annotationPosition = extracted.position
+            // Trailing (after-line) asides read better hugging the end of the line below;
+            // leading (before-line) ones stay left-aligned like the main lyric above them.
+            annotationLabel.alignment = (extracted.position == .below) ? .right : .left
+        } else {
+            primaryLabel.stringValue = primaryText
+            annotationLabel.isHidden = true
+            annotationPosition = nil
+        }
         if let t = translationText, !t.isEmpty {
             translationLabel.stringValue = t
             translationLabel.isHidden = false
@@ -268,6 +315,7 @@ class LyricCellView: NSView {
         }
 
         primaryLabel.textColor = .white
+        annotationLabel.textColor = .white
 
         let targetAlpha: CGFloat = (isLastLine || isPastLine) ? 0 : (isCurrentLine ? 1.0 : 0.35)
         let focusChanged = isCurrentLine != lastIsCurrentLine
@@ -383,6 +431,7 @@ class LyricsDocumentView: NSView {
             let h = rowHeight(
                 primary:     cell.primaryLabel.stringValue,
                 translation: cell.translationLabel.isHidden ? nil : cell.translationLabel.stringValue,
+                annotation:  cell.annotationLabel.isHidden ? nil : cell.annotationLabel.stringValue,
                 cellWidth:   w)
             cell.frame = NSRect(x: 0, y: y, width: w, height: h)
             y += h
@@ -397,6 +446,7 @@ class LyricsDocumentView: NSView {
             h += rowHeight(
                 primary:     cell.primaryLabel.stringValue,
                 translation: cell.translationLabel.isHidden ? nil : cell.translationLabel.stringValue,
+                annotation:  cell.annotationLabel.isHidden ? nil : cell.annotationLabel.stringValue,
                 cellWidth:   w)
         }
         return h
@@ -697,8 +747,18 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 if !self.romanizedLyrics.isEmpty              { primaryText = self.romanizedLyrics[0] }
                 else if !self.chineseConversionLyrics.isEmpty { primaryText = self.chineseConversionLyrics[0] }
                 else                                          { primaryText = first.words }
+                var firstMain = primaryText
+                var firstAnnotation: String? = nil
+                var firstAnnotationAbove = false
+                if let extracted = extractBracketAnnotation(from: primaryText) {
+                    firstMain = extracted.main
+                    firstAnnotation = extracted.annotation
+                    firstAnnotationAbove = extracted.position == .above
+                }
+
                 // Anchored by the lyric itself, so the translation under it doesn't count.
-                let firstH   = rowHeight(primary: primaryText, translation: nil, cellWidth: docW)
+                let firstH   = rowHeight(primary: firstMain, translation: nil,
+                                         annotation: firstAnnotationAbove ? firstAnnotation : nil, cellWidth: docW)
                 let cellMidY = dv.topPadding + firstH / 2
                 let visH     = sv.contentView.bounds.height
                 let anchor   = (visH - 150) / 2
@@ -740,7 +800,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
 
             let translation: String?
             if !translatedLyric.isEmpty, i < translatedLyric.count,
-               element.words != translatedLyric[i] {
+               translationSourceText(for: element.words) != translatedLyric[i] {
                 translation = translatedLyric[i]
             } else {
                 translation = nil
