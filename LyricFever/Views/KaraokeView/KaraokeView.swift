@@ -56,7 +56,7 @@ struct KaraokeView: View {
     }
     
     func originalAndTranslationAreDifferent(for currentlyPlayingLyricsIndex: Int) -> Bool {
-        viewmodel.currentlyPlayingLyrics[currentlyPlayingLyricsIndex].words != viewmodel.translatedLyric[currentlyPlayingLyricsIndex]
+        !viewmodel.currentlyPlayingLyrics[currentlyPlayingLyricsIndex].words.isSameLyric(as: viewmodel.translatedLyric[currentlyPlayingLyricsIndex])
     }
     
     @ViewBuilder

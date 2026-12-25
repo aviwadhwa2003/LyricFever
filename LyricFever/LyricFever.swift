@@ -463,5 +463,13 @@ extension String {
         let length = length ?? ViewModel.shared.userDefaultStorage.truncationLength
         return (self.count > length) ? self.prefix(length) + trailing : self
     }
+
+    /// Whether two lines differ only in capitalization, punctuation and whitespace, so a "translation" isn't shown twice
+    func isSameLyric(as other: String) -> Bool {
+        func stripped(_ text: String) -> String {
+            text.filter { !$0.isPunctuation && !$0.isWhitespace }
+        }
+        return stripped(self).caseInsensitiveCompare(stripped(other)) == .orderedSame
+    }
 }
 

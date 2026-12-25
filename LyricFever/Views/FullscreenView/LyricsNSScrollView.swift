@@ -740,7 +740,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
 
             let translation: String?
             if !translatedLyric.isEmpty, i < translatedLyric.count,
-               element.words != translatedLyric[i] {
+               !element.words.isSameLyric(as: translatedLyric[i]) {
                 translation = translatedLyric[i]
             } else {
                 translation = nil
