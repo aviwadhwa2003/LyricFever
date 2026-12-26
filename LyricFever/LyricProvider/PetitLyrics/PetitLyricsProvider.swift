@@ -43,14 +43,14 @@ class PetitLyricsProvider: LyricProvider {
 
     func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {
         guard isEnabled, let currentlyPlayingArtist else {
-            return NetworkFetchReturn(lyrics: [], colorData: nil)
+            return NetworkFetchReturn(lyrics: [])
         }
         // This is used without the user looking, so both title and artist have to match.
         let match = try await songs(trackName: trackName, artistName: currentlyPlayingArtist, maxCount: 5).first {
             trackName.lowercased().distance(between: $0.title.lowercased()) > 0.75
                 && currentlyPlayingArtist.lowercased().distance(between: $0.artist.lowercased()) > 0.75
         }
-        return NetworkFetchReturn(lyrics: match?.lyrics ?? [], colorData: nil)
+        return NetworkFetchReturn(lyrics: match?.lyrics ?? [])
     }
 
     func search(trackName: String, artistName: String) async throws -> [SongResult] {

@@ -22,9 +22,6 @@ class AppleMusicPlayer: Player {
     var albumName: String? {
         appleMusicScript?.currentTrack?.album
     }
-    var albumArtistName: String? {
-        appleMusicScript?.currentTrack?.albumArtist
-    }
     var artistName: String? {
         appleMusicScript?.currentTrack?.artist
     }
@@ -38,7 +35,7 @@ class AppleMusicPlayer: Player {
             return nil
         }
         let viewmodel = ViewModel.shared
-        return playerPosition * 1000 + 400 + (viewmodel.animatedDisplay ? 400 : 0) + (viewmodel.airplayDelay ?  -2000 : 0)
+        return playerPosition * 1000 + (viewmodel.animatedDisplay ? 400 : 0) + (viewmodel.airplayDelay ?  -2000 : 0)
     }
     var duration: Int? {
         guard let seconds = appleMusicScript?.currentTrack?.duration.map(Int.init) else {

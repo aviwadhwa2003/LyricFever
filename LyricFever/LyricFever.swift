@@ -77,12 +77,10 @@ struct LyricFever: App {
                     return
                 }
                 print("Artwork Fetch Service:Fetching new artwork image for currentlyPlaying change")
-                let trackID = viewmodel.currentlyPlaying
                 // A local file's artwork comes from slow lookups (its own tags, then MusicBrainz), during
                 // which the previous track's cover would stay on screen. Clear it straight away.
-                if let trackID, trackID.count != 22 {
+                if let trackID = viewmodel.currentlyPlaying, trackID.count != 22 {
                     viewmodel.artworkImage = nil
-                    viewmodel.artworkTrackID = nil
                 }
                 let artwork = await fetchArtwork()
                 // A newer track may have started while this was loading
@@ -91,9 +89,6 @@ struct LyricFever: App {
                 }
                 // Assign even when nil, so the previous track's artwork never sticks around
                 viewmodel.artworkImage = artwork
-                viewmodel.artworkTrackID = artwork != nil ? trackID : nil
-                // The lyrics may already have loaded (without a colour) by the time this artwork arrived
-                viewmodel.setBackgroundColor()
             }
             .task(id: viewmodel.userDefaultStorage.latestUpdateWindowShown) {
                 if viewmodel.userDefaultStorage.latestUpdateWindowShown < 33 {

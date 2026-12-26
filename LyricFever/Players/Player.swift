@@ -12,7 +12,6 @@ protocol Player {
     // track details
     var albumName: String? { get }
     var artistName: String? { get }
-    var albumArtistName: String? { get }
     var trackName: String? { get }
     
     // track timing details
