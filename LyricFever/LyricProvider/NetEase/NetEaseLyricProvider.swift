@@ -101,7 +101,7 @@ class NetEaseLyricProvider: LyricProvider {
 
     func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {
         guard let currentlyPlayingArtist, let currentAlbumName else {
-            return NetworkFetchReturn(lyrics: [], colorData: nil)
+            return NetworkFetchReturn(lyrics: [])
         }
         let neteasesearch = try await performSearch(term: "\(trackName) \(currentlyPlayingArtist)", limit: 5)
         // The best match isn't always the top search hit (e.g. for covers/remixes), so check
@@ -140,9 +140,9 @@ class NetEaseLyricProvider: LyricProvider {
             if lyrics.isEmpty || lyrics.last?.startTimeMS == 0.0 {
                 continue
             }
-            return NetworkFetchReturn(lyrics: lyrics, colorData: nil)
+            return NetworkFetchReturn(lyrics: lyrics)
         }
-        return NetworkFetchReturn(lyrics: [], colorData: nil)
+        return NetworkFetchReturn(lyrics: [])
     }
 }
 

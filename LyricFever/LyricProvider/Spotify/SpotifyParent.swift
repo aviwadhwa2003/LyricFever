@@ -8,5 +8,4 @@
 
 struct SpotifyParent: Decodable {
     let lyrics: SpotifyLyrics
-    let colors: SpotifyColorData
 }

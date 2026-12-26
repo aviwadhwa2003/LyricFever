@@ -186,7 +186,7 @@ class SpotifyLyricProvider: LyricProvider {
             
             // Song lyrics don't exist on Spotify
             if urlResponseAndData.0.isEmpty {
-                return NetworkFetchReturn(lyrics: [], colorData: nil)
+                return NetworkFetchReturn(lyrics: [])
             }
 
             if String(decoding: urlResponseAndData.0, as: UTF8.self) == "too many requests" {
@@ -194,9 +194,9 @@ class SpotifyLyricProvider: LyricProvider {
             }
             let spotifyParent = try JSONDecoder().decode(SpotifyParent.self, from: urlResponseAndData.0)
             print("Successfully fetched Spotify lyric data")
-            return NetworkFetchReturn(lyrics: spotifyParent.lyrics.lyrics, colorData: Int32(spotifyParent.colors.background))
+            return NetworkFetchReturn(lyrics: spotifyParent.lyrics.lyrics)
         }
-        return NetworkFetchReturn(lyrics: [], colorData: nil)
+        return NetworkFetchReturn(lyrics: [])
     }
     
     

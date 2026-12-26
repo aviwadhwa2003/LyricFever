@@ -78,7 +78,7 @@ class QQMusicLyricProvider: LyricProvider {
 
     func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {
         guard let currentlyPlayingArtist else {
-            return NetworkFetchReturn(lyrics: [], colorData: nil)
+            return NetworkFetchReturn(lyrics: [])
         }
         let candidates = try await search(term: "\(trackName) \(currentlyPlayingArtist)")
         // Check every candidate in order rather than giving up after the first one fails to
@@ -91,9 +91,9 @@ class QQMusicLyricProvider: LyricProvider {
             ]
             guard conditions.filter({ $0 }).count >= 1 else { continue }
             guard let lyrics = try? await lyricLines(forMusicID: musicID), !lyrics.isEmpty else { continue }
-            return NetworkFetchReturn(lyrics: lyrics, colorData: nil)
+            return NetworkFetchReturn(lyrics: lyrics)
         }
-        return NetworkFetchReturn(lyrics: [], colorData: nil)
+        return NetworkFetchReturn(lyrics: [])
     }
 
     func search(trackName: String, artistName: String) async throws -> [SongResult] {
