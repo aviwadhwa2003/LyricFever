@@ -128,18 +128,18 @@ enum LyricAnimations {
     }
 
     /// A translation coming in fades in while dropping into place from behind the lyric.
-    static func appear(_ layer: CALayer, scale: CGFloat) {
+    static func appear(_ layer: CALayer) {
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0.0
         fade.duration = 0.2
         fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
         fade.fillMode = .backwards
         layer.add(fade, forKey: "translationFade")
-        tuck(layer, from: -18 * scale, key: "translationTuck")
+        tuck(layer, from: -18, key: "translationTuck")
     }
 
     /// A translation going away fades out quickly while tucking up into the lyric.
-    static func disappear(_ layer: CALayer, opacity: CGFloat, scale: CGFloat, completion: @escaping () -> Void) {
+    static func disappear(_ layer: CALayer, opacity: CGFloat, completion: @escaping () -> Void) {
         func leaving(_ keyPath: String, from: CGFloat, to: CGFloat) -> CABasicAnimation {
             let animation = CABasicAnimation(keyPath: keyPath)
             animation.fromValue = from
@@ -153,7 +153,7 @@ enum LyricAnimations {
         CATransaction.begin()
         CATransaction.setCompletionBlock(completion)
         layer.add(leaving("opacity", from: opacity, to: 0), forKey: "ghostFade")
-        layer.add(leaving("transform.translation.y", from: 0, to: -8 * scale), forKey: "ghostRise")
+        layer.add(leaving("transform.translation.y", from: 0, to: -8), forKey: "ghostRise")
         CATransaction.commit()
     }
 }
