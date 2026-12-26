@@ -42,13 +42,52 @@ struct FullscreenView: View {
         #endif
     }
 
-    /// Album art edge. The same with or without
+    /// Album art edge at scale 1 (the layout was designed at this size). The same with or without
     /// lyrics: hiding them only glides the art and controls to the middle, as Apple Music does,
     /// instead of also growing them.
     var artworkSide: CGFloat { 550 }
 
-    /// Height of the title, progress bar, controls and hint under the art.
+    /// Height of the title, progress bar, controls and hint under the art, at scale 1.
     static let belowArtHeight: CGFloat = 215
+
+    /// How much of a shrink the title, artist line, times and transport buttons follow. They stay
+    /// readable: at 0 they would never shrink, at 1 they would shrink as fast as the art and lyrics.
+    static let controlShrink: CGFloat = 0.3
+
+    /// Scale for the text and buttons under the art, given the layout scale: they grow with it,
+    /// but shrink only a fraction as fast.
+    func controlScale(for scale: CGFloat) -> CGFloat {
+        scale >= 1 ? scale : 1 - Self.controlShrink * (1 - scale)
+    }
+
+    /// The most the layout scale can be from the window's width alone.
+    private func widthScale(in size: CGSize) -> CGFloat {
+        return size.width / 2 / (artworkSide + 206)
+    }
+
+    /// Rounded to steps so a live resize doesn't re-lay-out the lyrics every pixel.
+    private func quantised(_ raw: CGFloat) -> CGFloat {
+        min(max((raw * 40).rounded() / 40, 0.3), 2.0)
+    }
+
+    /// How much to scale the album art for a window of this size; the text and buttons under it
+    /// follow `controlScale`. 1 is the size the layout was designed at (a 1512x982 screen). The
+    /// art has to fit the window, so it follows the smaller of the width and height limits.
+    func layoutScale(in size: CGSize) -> CGFloat {
+        // Height = art + margins (scale with the layout) + the controls block (scales with controlScale).
+        let k = Self.controlShrink
+        let atOrAboveOne = size.height / (artworkSide + 120 + Self.belowArtHeight)
+        let belowOne = (size.height - Self.belowArtHeight * (1 - k)) / (artworkSide + 120 + Self.belowArtHeight * k)
+        let byHeight = atOrAboveOne >= 1 ? atOrAboveOne : belowOne
+        return quantised(min(widthScale(in: size), byHeight))
+    }
+
+    /// How much to scale the lyric text. Only the window's width matters: the lyrics scroll, so a
+    /// shorter window just shows fewer lines, and shrinking the text there would only make it
+    /// harder to read.
+    func lyricScale(in size: CGSize) -> CGFloat {
+        quantised(widthScale(in: size))
+    }
 
     @ViewBuilder var songControls: some View {
         HStack(spacing: 28) {
@@ -194,7 +233,7 @@ struct FullscreenView: View {
         }
     }
 
-    /// The album art.
+    /// The album art at its design size; the caller scales it.
     @ViewBuilder var artworkView: some View {
             if let artworkImage = viewmodel.artworkImage {
                 #if os(macOS)
@@ -262,13 +301,19 @@ struct FullscreenView: View {
         }
     }
 
-    /// The art, with the text and buttons under it laid out to the art's width.
-    @ViewBuilder var albumArt: some View {
+    /// The art scaled by `scale`, with the text and buttons under it at `controlScale(for:)`,
+    /// laid out to the art's width.
+    @ViewBuilder func albumArt(scale: CGFloat) -> some View {
+        let side = artworkSide * scale
+        let cs = controlScale(for: scale)
         VStack(alignment: .leading, spacing: 0) {
             artworkView
-                .frame(width: artworkSide, height: artworkSide)
+                .scaleEffect(scale)
+                .frame(width: side, height: side)
             belowArt
-                .frame(width: artworkSide, height: Self.belowArtHeight, alignment: .top)
+                .frame(width: side / cs, height: Self.belowArtHeight, alignment: .top)
+                .scaleEffect(cs, anchor: .top)
+                .frame(width: side, height: Self.belowArtHeight * cs, alignment: .top)
         }
     }
 
@@ -307,10 +352,10 @@ struct FullscreenView: View {
     /// is a strong ease-out (full speed at once, a long soft landing) over about a third of a second.
     static let lyricsToggleAnimation = Animation.timingCurve(0.25, 0.6, 0.3, 1, duration: 0.34)
 
-    @ViewBuilder var noLyrics: some View {
+    @ViewBuilder func noLyrics(scale: CGFloat) -> some View {
         VStack(spacing: 14) {
             Text("No lyrics available")
-                .font(.system(size: 26, weight: .semibold))
+                .font(.system(size: max(15, 26 * scale), weight: .semibold))
                 .foregroundStyle(.white.opacity(0.5))
                 .multilineTextAlignment(.center)
             VStack(spacing: 8) {
@@ -338,7 +383,7 @@ struct FullscreenView: View {
         }
     }
 
-    @ViewBuilder func lyrics(padding: CGFloat) -> some View {
+    @ViewBuilder func lyrics(padding: CGFloat, scale: CGFloat) -> some View {
         let lyricsEmpty = viewmodel.currentlyPlayingLyrics.isEmpty
         ZStack {
             // Scroll view is always fully opaque so it can pre-position silently
@@ -350,7 +395,8 @@ struct FullscreenView: View {
                 romanizedLyrics:         viewmodel.romanizedLyrics,
                 chineseConversionLyrics: viewmodel.chineseConversionLyrics,
                 translatedLyric:         viewmodel.translatedLyric,
-                padding:                 padding
+                padding:                 padding,
+                scale:                   scale
             )
             .mask(
                 // Plain [.clear, .black, .clear] only hits full opacity at the exact
@@ -381,7 +427,7 @@ struct FullscreenView: View {
                     // Like Apple Music: a plain line, with the instrumental choices under it. It waits a moment
                     // before showing, so the instant between one song and the next (when the old song's "no
                     // lyrics" is still set while the saved lyrics load) never flashes it. It leaves at once.
-                    noLyrics
+                    noLyrics(scale: scale)
                         .transition(.asymmetric(
                             insertion: .opacity.animation(.easeIn(duration: 0.3).delay(0.6)),
                             removal: .identity))
@@ -402,11 +448,12 @@ struct FullscreenView: View {
 
     var body: some View {
         GeometryReader { geo in
+            let scale = layoutScale(in: geo.size)
             HStack(spacing: 0) {
-                albumArt
+                albumArt(scale: scale)
                     .frame(width: viewmodel.canDisplayLyrics ? 0.50*(geo.size.width) : geo.size.width, height: geo.size.height)
                 if viewmodel.canDisplayLyrics {
-                    lyrics(padding: 0.5*(geo.size.height))
+                    lyrics(padding: 0.5*(geo.size.height), scale: lyricScale(in: geo.size))
                         .frame(minWidth: 0.50*(geo.size.width), maxWidth: 0.50*(geo.size.width))
                         // The lyrics recede as they hide (Apple Music blurs and dims them) and come
                         // back once the art has mostly arrived.

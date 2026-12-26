@@ -75,7 +75,7 @@ final class LyricCellView: NSView {
     // MARK: Content
 
     func show(_ content: LyricLineContent, style: LyricsStyle) {
-        guard content != self.content else { return }
+        guard content != self.content || style.scale != self.style.scale else { return }
         self.content = content
         self.style = style
         measured = nil
@@ -93,7 +93,7 @@ final class LyricCellView: NSView {
 
     // MARK: Focus
 
-    /// `animated` is false when the line should simply appear as it is (new song). The
+    /// `animated` is false when the line should simply appear as it is (new song, resize). The
     /// current line still fades and sharpens then, so the first reveal is visible.
     func focus(_ focus: LyricLineFocus, animated: Bool) {
         let becomesCurrent = focus.position == .current
@@ -177,7 +177,7 @@ final class LyricCellView: NSView {
         if old == nil, content.translation != nil {
             translationLabel.wantsLayer = true
             if let layer = translationLabel.layer {
-                LyricAnimations.appear(layer)
+                LyricAnimations.appear(layer, scale: style.scale)
             }
         } else if let old, content.translation == nil {
             let ghost = NSTextField(labelWithString: old.text)
@@ -190,7 +190,7 @@ final class LyricCellView: NSView {
             // Behind the lyric, so it reads as tucking into it.
             addSubview(ghost, positioned: .below, relativeTo: lyricLabel)
             guard let layer = ghost.layer else { ghost.removeFromSuperview(); return }
-            LyricAnimations.disappear(layer, opacity: style.translationOpacity) { [weak ghost] in
+            LyricAnimations.disappear(layer, opacity: style.translationOpacity, scale: style.scale) { [weak ghost] in
                 ghost?.removeFromSuperview()
             }
             ghost.alphaValue = 0   // model value: stays invisible if the animation is ever dropped
