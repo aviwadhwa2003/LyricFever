@@ -14,7 +14,6 @@ extension AppleMusicLyrics {
         private let drawableScale: CGFloat
         private let renderer: ArtworkBackdropRenderer
         private var isFrameRenderingAllowed = false
-        private var isDrawableResizingSuspended = false
 
         init(
             frame frameRect: NSRect,
@@ -90,23 +89,14 @@ extension AppleMusicLyrics {
 
             self.isFrameRenderingAllowed = isFrameRenderingAllowed
             isPaused = !isContinuousRenderingEnabled
-            renderer.setRenderingState(
-                isFrameRenderingAllowed: isFrameRenderingAllowed,
-                isContinuousRenderingEnabled: isContinuousRenderingEnabled,
-                preferredFramesPerSecond: preferredFramesPerSecond
-            )
+            renderer.setAnimating(isContinuousRenderingEnabled)
         }
 
         func setPreferredFramesPerSecond(_ framesPerSecond: Int) {
             let normalizedFramesPerSecond = max(1, framesPerSecond)
             guard preferredFramesPerSecond != normalizedFramesPerSecond else { return }
 
-            let previousFramesPerSecond = preferredFramesPerSecond
             preferredFramesPerSecond = normalizedFramesPerSecond
-            renderer.setPreferredFramesPerSecond(
-                previousFramesPerSecond: previousFramesPerSecond,
-                currentFramesPerSecond: normalizedFramesPerSecond
-            )
         }
 
         func setArtworkTexture(
@@ -125,14 +115,6 @@ extension AppleMusicLyrics {
         func setFallbackArtwork(animated: Bool) {
             renderer.enqueueFallbackTexture(animated: animated)
             requestSingleFrame()
-        }
-
-        func setDrawableResizingSuspended(_ isSuspended: Bool) {
-            guard isDrawableResizingSuspended != isSuspended else { return }
-            isDrawableResizingSuspended = isSuspended
-            if !isSuspended {
-                updateDrawableSize()
-            }
         }
 
         func requestSingleFrame() {
@@ -162,8 +144,6 @@ extension AppleMusicLyrics {
         }
 
         private func updateDrawableSize() {
-            guard !isDrawableResizingSuspended else { return }
-
             let nativeBackingBounds = convertToBacking(bounds)
             let updatedDrawableSize = ArtworkBackdropDrawableSizing.pixelSize(
                 forNativeBackingSize: nativeBackingBounds.size,

@@ -401,7 +401,7 @@ struct FullscreenView: View {
             .mask(
                 // Plain [.clear, .black, .clear] only hits full opacity at the exact
                 // vertical midpoint -- everywhere else, including the active lyric's own
-                // anchor point (38% down, see scrollToCenter), is already partway faded.
+                // anchor point (38% down, see LyricsStyle.anchorFraction), is already partway faded.
                 // Harmless for a single-line lyric (uniform dimming), but a wrapped
                 // multi-line active lyric spans real vertical range, so its earlier lines
                 // sit further from that one fully-opaque point than its last line and read

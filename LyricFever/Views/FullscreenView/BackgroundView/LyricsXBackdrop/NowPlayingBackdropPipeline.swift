@@ -269,8 +269,7 @@ extension AppleMusicLyrics {
                 saturation: environment.saturation,
                 whiteMix: configuration.whiteMix,
                 darken: configuration.darken(isDarkAppearance: context.isDarkAppearance),
-                spectrum: .zero,
-                colorGrading: NowPlayingColorGradingUniforms(configuration.colorGrading)
+                spectrum: .zero
             )
         }
 

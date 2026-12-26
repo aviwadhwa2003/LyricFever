@@ -91,16 +91,9 @@ extension AppleMusicLyrics {
         case unableToCreateCommandQueue
     }
 
-    struct ArtworkBackdropFrameTarget {
-        let renderPassDescriptor: MTLRenderPassDescriptor
-        let drawable: CAMetalDrawable
-        let acquisitionDuration: TimeInterval
-    }
-
-
     /// Drives one `ArtworkBackdropFramePipeline` from `MTKView`'s display
     /// cadence: owns the command queue, the artwork transition queue, the
-    /// pausable animation clock and the frame diagnostics, and hands the
+    /// pausable animation clock, and hands the
     /// pipeline a fully described frame context.
     final class ArtworkBackdropRenderer {
         let drawablePixelFormat: MTLPixelFormat
@@ -143,21 +136,8 @@ extension AppleMusicLyrics {
             self.isDarkAppearance = isDarkAppearance
         }
 
-        func setRenderingState(
-            isFrameRenderingAllowed: Bool,
-            isContinuousRenderingEnabled: Bool,
-            preferredFramesPerSecond: Int
-        ) {
-            animationClock.setPaused(
-                !isContinuousRenderingEnabled,
-                timestamp: CACurrentMediaTime()
-            )
-        }
-
-        func setPreferredFramesPerSecond(
-            previousFramesPerSecond: Int,
-            currentFramesPerSecond: Int
-        ) {
+        func setAnimating(_ isAnimating: Bool) {
+            animationClock.setPaused(!isAnimating, timestamp: CACurrentMediaTime())
         }
 
         func enqueueArtworkTexture(
@@ -195,15 +175,12 @@ extension AppleMusicLyrics.ArtworkBackdropRenderer {
     }
 
     private func drawFrame(in metalView: MTKView) {
-        let frameTimestamp = CACurrentMediaTime()
-        let expectedFrameDuration = 1
-            / TimeInterval(max(1, metalView.preferredFramesPerSecond))
-        let animationTime = animationClock.elapsedTime(at: frameTimestamp)
+        let animationTime = animationClock.elapsedTime(at: CACurrentMediaTime())
         transitionState.advanceIfNeeded(
             animationTime: animationTime,
             transitionDuration: pipeline.artworkTransitionDuration
         )
-        let frameContext = AppleMusicLyrics.ArtworkBackdropFrameContext(
+        let context = AppleMusicLyrics.ArtworkBackdropFrameContext(
             sourceTextureState: transitionState.sourceTextureState,
             destinationTextureState: transitionState.destinationTextureState,
             transitionProgress: transitionState.progress(at: animationTime),
@@ -212,68 +189,22 @@ extension AppleMusicLyrics.ArtworkBackdropRenderer {
             backingScaleFactor: backingScaleFactor,
             isDarkAppearance: isDarkAppearance
         )
-        guard prepareResources(for: frameContext) else {
-            return
-        }
-
-        let commandBufferCreationStartTimestamp = CACurrentMediaTime()
-        let commandBuffer = makeCommandBuffer()
-        let commandBufferCreationDuration = CACurrentMediaTime()
-            - commandBufferCreationStartTimestamp
-        guard let commandBuffer else { return }
-        configureErrorReporting(for: commandBuffer)
-
-        let offscreenEncodingStartTimestamp = CACurrentMediaTime()
-        guard encodeOffscreenFrame(
-            commandBuffer: commandBuffer,
-            context: frameContext
-        ) else {
-            return
-        }
-        let offscreenEncodingDuration = CACurrentMediaTime()
-            - offscreenEncodingStartTimestamp
-
-        guard let frameTarget = acquireFrameTarget(from: metalView) else {
-            return
-        }
-
-        let finalEncodingStartTimestamp = CACurrentMediaTime()
-        guard encodeFinalFrame(
-            commandBuffer: commandBuffer,
-            renderPassDescriptor: frameTarget.renderPassDescriptor,
-            context: frameContext
-        ) else {
-            return
-        }
-        let finalEncodingDuration = CACurrentMediaTime()
-            - finalEncodingStartTimestamp
-        let commandEncodingDuration = offscreenEncodingDuration
-            + finalEncodingDuration
-
-        let commandSubmissionStartTimestamp = CACurrentMediaTime()
-        submit(
-            commandBuffer: commandBuffer,
-            drawable: frameTarget.drawable
-        )
-        let frameCompletionTimestamp = CACurrentMediaTime()
-        let commandSubmissionDuration = frameCompletionTimestamp
-            - commandSubmissionStartTimestamp
-    }
-
-    private func makeCommandBuffer() -> MTLCommandBuffer? {
-        return commandQueue.makeCommandBuffer()
-    }
-
-    private func submit(
-        commandBuffer: MTLCommandBuffer,
-        drawable: CAMetalDrawable
-    ) {
+        guard pipeline.prepareResources(for: context) != .failed,
+              let commandBuffer = commandQueue.makeCommandBuffer()
+        else { return }
+        commandBuffer.label = "Artwork Backdrop Command Buffer"
+        // The offscreen passes are encoded before asking for a drawable, so it is held as briefly as possible.
+        guard pipeline.encodeOffscreenFrame(commandBuffer: commandBuffer, context: context),
+              let renderPassDescriptor = metalView.currentRenderPassDescriptor,
+              let drawable = metalView.currentDrawable,
+              pipeline.encodeFinalFrame(commandBuffer: commandBuffer,
+                                        renderPassDescriptor: renderPassDescriptor,
+                                        context: context)
+        else { return }
         commandBuffer.present(drawable)
         commandBuffer.commit()
     }
-}
 
-extension AppleMusicLyrics.ArtworkBackdropRenderer {
     fileprivate func enqueueTextureState(
         _ textureState: AppleMusicLyrics.ArtworkBackdropTextureState,
         animated: Bool
@@ -285,65 +216,5 @@ extension AppleMusicLyrics.ArtworkBackdropRenderer {
             animationTime: animationTime,
             transitionDuration: pipeline.artworkTransitionDuration
         )
-    }
-
-    fileprivate func acquireFrameTarget(from metalView: MTKView) -> AppleMusicLyrics.ArtworkBackdropFrameTarget? {
-        let acquisitionStartTimestamp = CACurrentMediaTime()
-        let renderPassDescriptor = metalView.currentRenderPassDescriptor
-        let acquisitionDuration = CACurrentMediaTime() - acquisitionStartTimestamp
-        guard let renderPassDescriptor,
-              let drawable = metalView.currentDrawable
-        else {
-            return nil
-        }
-        return AppleMusicLyrics.ArtworkBackdropFrameTarget(
-            renderPassDescriptor: renderPassDescriptor,
-            drawable: drawable,
-            acquisitionDuration: acquisitionDuration
-        )
-    }
-
-    fileprivate func encodeOffscreenFrame(
-        commandBuffer: MTLCommandBuffer,
-        context: AppleMusicLyrics.ArtworkBackdropFrameContext
-    ) -> Bool {
-        return pipeline.encodeOffscreenFrame(commandBuffer: commandBuffer, context: context)
-    }
-
-    fileprivate func encodeFinalFrame(
-        commandBuffer: MTLCommandBuffer,
-        renderPassDescriptor: MTLRenderPassDescriptor,
-        context: AppleMusicLyrics.ArtworkBackdropFrameContext
-    ) -> Bool {
-        return pipeline.encodeFinalFrame(
-            commandBuffer: commandBuffer,
-            renderPassDescriptor: renderPassDescriptor,
-            context: context
-        )
-    }
-
-    fileprivate func prepareResources(
-        for context: AppleMusicLyrics.ArtworkBackdropFrameContext
-    ) -> Bool {
-        switch pipeline.prepareResources(for: context) {
-        case .ready:
-            return true
-        case .failed:
-            return false
-        case .rebuilt:
-            let drawableWidth = context.drawableSize.width
-            let drawableHeight = context.drawableSize.height
-            let drawablePixelFormatRawValue = pipeline.drawablePixelFormat.rawValue
-            return true
-        }
-    }
-
-    fileprivate func configureErrorReporting(for commandBuffer: MTLCommandBuffer) {
-        commandBuffer.label = "Artwork Backdrop Command Buffer"
-        commandBuffer.addCompletedHandler { completedCommandBuffer in
-            guard completedCommandBuffer.status == .error else { return }
-            let errorDescription = completedCommandBuffer.error?.localizedDescription
-                ?? "unknown"
-        }
     }
 }

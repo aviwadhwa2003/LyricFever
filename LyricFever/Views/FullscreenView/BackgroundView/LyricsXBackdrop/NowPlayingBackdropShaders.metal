@@ -28,17 +28,6 @@ struct NowPlayingRotationInstance {
     float2 padding;
 };
 
-struct NowPlayingColorGrading {
-    float redStrength;
-    float redSpill;
-    float blueStrength;
-    float blueSpill;
-    float plateauEnd;
-    float falloffEnd;
-    float secondaryDarkening;
-    float mix;
-};
-
 struct NowPlayingBackdropUniforms {
     float4x4 viewMatrix;
     NowPlayingRotationInstance rotationInstances[3];
@@ -51,7 +40,6 @@ struct NowPlayingBackdropUniforms {
     float darken;
     float padding;
     float4 spectrum;
-    NowPlayingColorGrading colorGrading;
 };
 
 struct NowPlayingQuadVertexOutput {
@@ -190,53 +178,9 @@ vertex NowPlayingMeshVertexOutput nowPlayingPinchVertex(
     return output;
 }
 
-float nowPlayingGradingHueWeight(float hue, constant NowPlayingColorGrading &grading) {
-    return clamp((grading.falloffEnd - hue) / (grading.falloffEnd - grading.plateauEnd), 0.0, 1.0);
-}
-
-// Analytic stand-in for Music's BackdropLUT: identity except for saturated
-// reds and blues, which lose part of their dominant channel and darken their
-// secondary channel most between the primary and the neighbouring hue.
-float3 nowPlayingGradeColor(float3 color, constant NowPlayingColorGrading &grading) {
-    float minimumComponent = min(color.r, min(color.g, color.b));
-    float3 graded = color;
-
-    if (color.r >= color.g && color.r >= color.b) {
-        float chroma = color.r - minimumComponent;
-        float secondary = max(color.g, color.b);
-        float hue = chroma > 0.0001 ? (secondary - minimumComponent) / chroma : 0.0;
-        float weight = nowPlayingGradingHueWeight(hue, grading);
-        float reduction = grading.redStrength * chroma * weight;
-        graded += reduction * float3(-1.0, grading.redSpill, grading.redSpill);
-        float secondaryReduction = grading.secondaryDarkening * chroma * hue * (1.0 - hue) * 4.0 * weight;
-        if (color.g >= color.b) {
-            graded.g -= secondaryReduction * color.g;
-        } else {
-            graded.b -= secondaryReduction * color.b;
-        }
-    }
-
-    if (color.b >= color.r && color.b >= color.g) {
-        float chroma = color.b - minimumComponent;
-        float secondary = max(color.r, color.g);
-        float hue = chroma > 0.0001 ? (secondary - minimumComponent) / chroma : 0.0;
-        float weight = nowPlayingGradingHueWeight(hue, grading);
-        float reduction = grading.blueStrength * chroma * weight;
-        graded += reduction * float3(grading.blueSpill, grading.blueSpill, -1.0);
-        float secondaryReduction = grading.secondaryDarkening * chroma * hue * (1.0 - hue) * 4.0 * weight;
-        if (color.r >= color.g) {
-            graded.r -= secondaryReduction * color.r;
-        } else {
-            graded.g -= secondaryReduction * color.g;
-        }
-    }
-
-    return clamp(graded, 0.0, 1.0);
-}
-
 // PinchRenderer fragment: undo the premultiplied darkening the blur pulled in
-// from the transparent canvas edge, lift towards white, then grade. Music
-// samples a 32³ LUT here, whose sampler clamps the colour to 0...1 first.
+// from the transparent canvas edge and lift towards white. Music then grades
+// through a 32³ LUT, which is not shipped here.
 fragment float4 nowPlayingPinchFragment(
     NowPlayingMeshVertexOutput input [[stage_in]],
     texture2d<float> blurredCanvasTexture [[texture(0)]],
@@ -247,10 +191,8 @@ fragment float4 nowPlayingPinchFragment(
     float3 color = canvas.rgb / max(canvas.a, 0.0001);
     color = mix(color, float3(1.0), uniforms.whiteMix);
     color = clamp(color, 0.0, 1.0);
-    float3 graded = nowPlayingGradeColor(color, uniforms.colorGrading);
-    color = mix(color, graded, uniforms.colorGrading.mix);
 
-    // Added for Lyric Fever (not in LyricsX), replacing Apple's colour grade: a mild contrast
+    // Added for Lyric Fever (not in LyricsX), in place of Apple's colour grade: a mild contrast
     // curve about a mid grey, so the soft shapes of the backdrop stand out from each other.
     const float contrastPivot = 0.42, contrast = 1.25;
     color = clamp((color - contrastPivot) * contrast + contrastPivot, 0.0, 1.0);
