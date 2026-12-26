@@ -121,19 +121,22 @@ struct FullscreenView: View {
     /// Opens the translation options as a menu hanging below its toolbar button, or at the pointer if the
     /// button isn't on screen (pushed into the toolbar's overflow menu). AppKit keeps it within the screen.
     func showTranslationMenu() {
-        // After the toggle's own click has finished; popUp doesn't return until the menu closes.
-        DispatchQueue.main.async {
-            let menu = NSHostingMenu(rootView: TranslationOptionsContent()
-                .environment(viewmodel))
-            let window = NSApp.windows.first { $0.identifier?.rawValue == "fullscreen" }
-            let item = window?.toolbar?.items.first { $0.toolTip == Self.translationToolTip }
-            if let button = item?.view, button.window != nil {
-                // The button's view is as tall as its glass, so this gap is measured from the visible edge.
-                let gap: CGFloat = 2
-                let below = button.isFlipped ? button.bounds.maxY + gap : button.bounds.minY - gap
-                menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: below), in: button)
-            } else {
-                menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        // After the toggle's own click has finished. popUp doesn't return until the menu closes, so this
+        // must not be a main-queue block: the queue would be stuck, freezing the background and lyrics.
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                let menu = NSHostingMenu(rootView: TranslationOptionsContent()
+                    .environment(viewmodel))
+                let window = NSApp.windows.first { $0.identifier?.rawValue == "fullscreen" }
+                let item = window?.toolbar?.items.first { $0.toolTip == Self.translationToolTip }
+                if let button = item?.view, button.window != nil {
+                    // The button's view is as tall as its glass, so this gap is measured from the visible edge.
+                    let gap: CGFloat = 2
+                    let below = button.isFlipped ? button.bounds.maxY + gap : button.bounds.minY - gap
+                    menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: below), in: button)
+                } else {
+                    menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+                }
             }
         }
     }
