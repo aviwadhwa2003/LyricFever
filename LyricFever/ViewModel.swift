@@ -153,27 +153,29 @@ import MediaRemoteAdapter
     }
     
     var canDisplayLyrics: Bool {
-        showLyrics && !lyricsIsEmptyPostLoad
+        showLyrics
     }
 
     var displayKaraoke: Bool {
         get {
-            let hiddenByFullscreen = fullscreen && fullscreenOnActiveSpace && karaokeScreen != nil && karaokeScreen == fullscreenScreen
+            // Hidden only while the fullscreen window is the one being used: focused (key) and visible
+            // on the current Space, on whichever monitor either of them sits. Visible but unfocused
+            // (another app in front), karaoke mode stays up.
+            let hiddenByFullscreen = fullscreen && fullscreenOnActiveSpace && fullscreenIsFocused
             return showLyrics && isPlaying && userDefaultStorage.karaoke && !karaokeModeHovering && (currentlyPlayingLyricsIndex != nil) && !hiddenByFullscreen
         }
         set {
             
         }
     }
-    // Which screen the karaoke panel and fullscreen window currently sit on, kept in sync by
-    // FloatingPanel and the fullscreen Window's NSWindow.didChangeScreenNotification observers,
-    // so displayKaraoke can hide karaoke mode only when both share a monitor. fullscreenOnActiveSpace
-    // also has to be tracked separately: a fullscreen window keeps its NSScreen even when the user
-    // swipes to a different (non-fullscreen) Space on that same monitor, so screen equality alone
-    // would keep karaoke hidden after swiping away from the fullscreen Space.
-    var karaokeScreen: NSScreen?
-    var fullscreenScreen: NSScreen?
+    // Whether the fullscreen window is visible on the current Space, kept in sync by its
+    // NSWindow.didChangeOcclusionStateNotification observer. A fullscreen window keeps its NSScreen
+    // when the user swipes to a different Space, so visibility has to be tracked directly.
     var fullscreenOnActiveSpace: Bool = false
+    /// Whether the fullscreen window is the key window (kept in sync by its did-become/resign-key observers).
+    var fullscreenIsFocused: Bool = false
+    /// Vertical centre of the fullscreen window's traffic lights, measured from the window's top.
+    var windowControlsCenterY: CGFloat = 14
     @ObservationIgnored var fullscreenObserverTokens: [NSObjectProtocol] = []
     var displayFullscreen: Bool {
         get {
@@ -216,11 +218,38 @@ import MediaRemoteAdapter
     var showLyrics = true
     #if os(macOS)
     var fullscreen = false
+    /// Whether the fullscreen window's Search popover is open. Held here so the menu bar's ⌘F can open it.
+    var showFullscreenSearch = false
+
+    /// Moves the volume by `delta` (0...100), from the player's own volume so a change made in the player
+    /// isn't undone, and moves the slider with it.
+    func adjustVolume(by delta: Int) {
+        let newVolume = min(100, max(0, currentPlayerInstance.volume + delta))
+        currentPlayerInstance.setVolume(to: Double(newVolume))
+        currentVolume = newVolume
+    }
     var spotifyConnectDelay: Bool = false
     var airplayDelay: Bool = false
     #endif
     var isFetchingTranslation = false
     var translationExists: Bool { !translatedLyric.isEmpty}
+    var isTranslating: Bool { userDefaultStorage.translate && isFetchingTranslation }
+    #if os(macOS)
+    /// Whether translation, romanization or Chinese conversion is on, for the translation buttons' selected look.
+    var translationOptionActive: Bool {
+        userDefaultStorage.translate || userDefaultStorage.romanize || userDefaultStorage.chinesePreference != 0
+    }
+
+    /// The languages the translation menu offers.
+    private(set) var translationLanguages: [Locale.Language] = []
+
+    func loadTranslationLanguages() async {
+        guard translationLanguages.isEmpty else { return }
+        translationLanguages = await Task.detached {
+            await LanguageAvailability().supportedLanguages
+        }.value
+    }
+    #endif
     
     // CoreData container (for saved lyrics)
     let coreDataContainer: NSPersistentContainer
@@ -235,6 +264,8 @@ import MediaRemoteAdapter
     private var currentLyricsUpdaterTask: Task<Void,Error>?
     private var currentLyricsDriftFix: Task<Void,Error>?
     var isFetching = false
+    /// The provider the running lyric search is asking, shown under the fullscreen spinner.
+    var searchingProviderName: String?
     private var currentAppleMusicFetchTask: Task<Void,Error>?
     
     // Songs are translated to user locale
@@ -414,6 +445,7 @@ import MediaRemoteAdapter
             }
             do {
                 print("FetchAllNetworkLyrics: fetching from \(networkLyricProvider.providerName)")
+                searchingProviderName = networkLyricProvider.providerName
                 let lyrics = try await networkLyricProvider.fetchNetworkLyrics(trackName: currentlyPlayingName, trackID: currentlyPlaying, currentlyPlayingArtist: currentlyPlayingArtist, currentAlbumName: currentAlbumName)
                 // Don't save lyrics for a search that was cancelled while the provider was answering
                 if Task.isCancelled {
@@ -685,8 +717,12 @@ import MediaRemoteAdapter
     }
     
     #if os(macOS)
+    /// Set once the app is quitting: the windows closing then is not the user closing them.
+    @ObservationIgnored var isTerminating = false
+
     func saveKaraokeFontOnTermination() {
         // This code will be executed just before the app terminates
+        isTerminating = true
      UserDefaults.standard.set(karaokeFont.fontName, forKey: "karaokeFontName")
      UserDefaults.standard.set(Double(karaokeFont.pointSize), forKey: "karaokeFontSize")
     }
@@ -769,6 +805,11 @@ import MediaRemoteAdapter
     
     func onAppear(_ openWindow: OpenWindowAction) {
         setCurrentProperties()
+        // The fullscreen window comes back if it was open when the app last quit, as the karaoke
+        // panel does. Not before onboarding: that window has the floor until it's done.
+        if userDefaultStorage.hasOnboarded, userDefaultStorage.fullscreenWasOpen {
+            displayFullscreen = true
+        }
     }
     
     func onCurrentlyPlayingIDChange() async {
@@ -1047,6 +1088,7 @@ import MediaRemoteAdapter
             print("ViewModel FetchLyrics: no lyrics from core data, going to download from internet \(trackID) \(trackName)")
             print("ViewModel FetchLyrics: isFetching set to true")
             isFetching = true
+            searchingProviderName = nil
             
             var networkLyrics: NetworkFetchReturn = await fetchAllNetworkLyrics()
             try Task.checkCancellation()
@@ -1317,6 +1359,7 @@ extension ViewModel {
     
     func appleMusicNetworkFetch() async throws {
         isFetching = true
+        searchingProviderName = nil
 //        do {
 //            print("Apple Music Network Fetch: 3 second sleep")
 //            try await Task.sleep(for: .seconds(3))

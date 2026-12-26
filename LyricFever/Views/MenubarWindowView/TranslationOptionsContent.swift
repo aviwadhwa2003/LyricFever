@@ -11,7 +11,6 @@ import Translation
 struct TranslationOptionsContent: View {
     @Environment(\.openURL) var openURL
     @Environment(ViewModel.self) var viewmodel
-    let supportedLanguages: [Locale.Language]
 
     var body: some View {
         @Bindable var viewmodel = viewmodel
@@ -68,7 +67,7 @@ struct TranslationOptionsContent: View {
         Section("Translation Settings for This Song") {
             Picker("Source Language", selection: translationSourceLanguagePickerBinding) {
                 Text("Auto").tag(nil as String?)
-                ForEach(supportedLanguages, id: \.maximalIdentifier) { language in
+                ForEach(viewmodel.translationLanguages, id: \.maximalIdentifier) { language in
                     Text(Locale.current.localizedString(forIdentifier: language.minimalIdentifier) ?? language.maximalIdentifier).tag(language.maximalIdentifier)
                 }
             }
@@ -78,7 +77,7 @@ struct TranslationOptionsContent: View {
         Section("Translation Settings for All Songs") {
             Picker("Target Language", selection: $viewmodel.userDefaultStorage.translationTargetLanguage) {
                 Text("System (\(viewmodel.systemLocaleString))").tag(nil as Locale.Language?)
-                ForEach(supportedLanguages, id: \.maximalIdentifier) { language in
+                ForEach(viewmodel.translationLanguages, id: \.maximalIdentifier) { language in
                     Text(Locale.current.localizedString(forIdentifier: language.minimalIdentifier) ?? language.maximalIdentifier).tag(language)
                 }
             }

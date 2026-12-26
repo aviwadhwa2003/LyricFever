@@ -18,6 +18,128 @@ extension NSScreen {
     }
 }
 
+#if os(macOS)
+/// Lets the fullscreen window use the green button for full screen.
+///
+/// Lyric Fever is an `LSUIElement` agent, and AppKit never makes a background-only process's
+/// windows full-screen capable on its own (`_implicitlyAllowsFullScreenPrimary` bails out for
+/// background-only processes), so the zoom button would stay a plain zoom button. Opting in with
+/// `.fullScreenPrimary` has to happen as the window is attached, before it is first shown.
+///
+/// It also reports where the window's traffic lights sit vertically, so the content can line its
+/// own top-right controls up with them (the titlebar is transparent and the content runs under it).
+struct FullscreenWindowConfigurator: NSViewRepresentable {
+    /// Distance from the top of the window to the centre of the traffic lights.
+    var onControlsCenterY: (CGFloat) -> Void
+
+    final class WindowView: NSView {
+        var onControlsCenterY: (CGFloat) -> Void = { _ in }
+        private var observers: [NSObjectProtocol] = []
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            apply(to: window)
+            print("FullscreenWindow: fullScreenPrimary=\(window.collectionBehavior.contains(.fullScreenPrimary)), resizable=\(window.styleMask.contains(.resizable)), zoom enabled=\(window.standardWindowButton(.zoomButton)?.isEnabled ?? false), min size=\(window.minSize), max size=\(window.maxSize)")
+            // SwiftUI can rewrite the window's behaviour after the first attach, so re-assert it
+            // whenever the window becomes key, and re-measure the traffic lights after layout.
+            // The very first click on the green button must already enter full screen, so the
+            // opt-in is re-checked on every update cycle until/unless something clears it.
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let window else { return }
+                    self.ensureFullScreenCapable(window)
+                }
+            })
+            // In full screen AppKit moves the toolbar into a window of its own, with an opaque backing that
+            // toolbarBackgroundVisibility doesn't reach. There's no API for it, so hide that view; if AppKit
+            // renames either class, the black bar simply comes back.
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: .main) { notification in
+                MainActor.assumeIsolated {
+                    guard let toolbarWindow = notification.object as? NSWindow,
+                          toolbarWindow.className == "NSToolbarFullScreenWindow",
+                          let frameView = toolbarWindow.contentView?.superview else { return }
+                    Self.hideToolbarBacking(in: frameView)
+                }
+            })
+            observers += [NSWindow.didBecomeKeyNotification, NSWindow.didResizeNotification]
+                .map { name in
+                    NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
+                        MainActor.assumeIsolated {
+                            guard let self, let window else { return }
+                            self.apply(to: window)
+                        }
+                    }
+                }
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let window else { return }
+                    self.apply(to: window)
+                    DispatchQueue.main.async { self.measureControls(in: window) }
+                }
+            })
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window else { return }
+                self.measureControls(in: window)
+            }
+        }
+
+        private static func hideToolbarBacking(in view: NSView) {
+            if view.className == "NSTitlebarBackgroundView" {
+                // Alpha, not isHidden: AppKit un-hides the view partway into full screen, which flashed black.
+                view.alphaValue = 0
+            } else {
+                view.subviews.forEach(hideToolbarBacking)
+            }
+        }
+
+        private func ensureFullScreenCapable(_ window: NSWindow) {
+            guard !window.collectionBehavior.contains(.fullScreenPrimary) || window.collectionBehavior.contains(.fullScreenNone) else { return }
+            window.collectionBehavior.insert(.fullScreenPrimary)
+            window.collectionBehavior.remove(.fullScreenNone)
+        }
+
+        private func apply(to window: NSWindow) {
+            ensureFullScreenCapable(window)
+            // Cleared while the view is still in this window, so it is already clear when it moves to the
+            // full-screen toolbar window.
+            if let frameView = window.contentView?.superview { Self.hideToolbarBacking(in: frameView) }
+            window.styleMask.formUnion([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.titlebarSeparatorStyle = .none
+            // With the toolbar (see FullscreenView), this gives the full-height titlebar, with larger,
+            // vertically centred traffic lights and the larger corner radius.
+            window.toolbarStyle = .unified
+            measureControls(in: window)
+        }
+
+        private func measureControls(in window: NSWindow) {
+            // In full screen the buttons live in a detached titlebar window, so keep the
+            // windowed measurement instead.
+            guard !window.styleMask.contains(.fullScreen),
+                  let button = window.standardWindowButton(.closeButton),
+                  let content = window.contentView else { return }
+            let inWindow = button.convert(button.bounds, to: nil)
+            let centerFromTop = content.frame.height - inWindow.midY
+            if centerFromTop > 0 { onControlsCenterY(centerFromTop) }
+        }
+
+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+    }
+
+    func makeNSView(context: Context) -> WindowView {
+        let view = WindowView()
+        view.onControlsCenterY = onControlsCenterY
+        return view
+    }
+    func updateNSView(_ nsView: WindowView, context: Context) {
+        nsView.onControlsCenterY = onControlsCenterY
+    }
+}
+#endif
+
 enum MusicType {
     case spotify
     case appleMusic
@@ -218,32 +340,42 @@ struct LyricFever: App {
         Window("Lyric Fever: Fullscreen", id: "fullscreen") {
             FullscreenView()
                 .windowFullScreenBehavior(.enabled)
+                .background(FullscreenWindowConfigurator { viewmodel.windowControlsCenterY = $0 })
+                .frame(minWidth: 640, minHeight: 440)
                 .preferredColorScheme(.dark)
                 .environment(viewmodel)
                 .onAppear {
-                    // Block "Esc" button
-                    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { (aEvent) -> NSEvent? in
-                            if aEvent.keyCode == 53 { // if esc pressed
-                                return nil
-                            }
-                            return aEvent
-                        }
+                    viewmodel.userDefaultStorage.fullscreenWasOpen = true
                     Task { @MainActor in
+                        // Opens as a regular window; the green button (or ⌃⌘F) makes it full screen.
                         let window = NSApp.windows.first {$0.identifier?.rawValue == "fullscreen"}
-                        window?.collectionBehavior = .fullScreenPrimary
-                        if window?.styleMask.rawValue != 49167 {
-                            window?.toggleFullScreen(true)
-                        }
-                        viewmodel.fullscreenScreen = window?.screen
                         viewmodel.fullscreenOnActiveSpace = window?.occlusionState.contains(.visible) ?? false
+                        // Focused = the fullscreen window, or one of its own popovers/sheets, is the key window.
+                        // In true full screen it covers the whole Space, so focus doesn't matter there.
+                        let isFocused: () -> Bool = {
+                            guard let window else { return false }
+                            if window.styleMask.contains(.fullScreen) { return true }
+                            guard let key = NSApp.keyWindow else { return false }
+                            return key === window || key.parent === window || key.sheetParent === window
+                        }
+                        viewmodel.fullscreenIsFocused = isFocused()
                         for token in viewmodel.fullscreenObserverTokens {
                             NotificationCenter.default.removeObserver(token)
                         }
                         viewmodel.fullscreenObserverTokens = [
-                            NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { _ in
-                                Task { @MainActor in
-                                    viewmodel.fullscreenScreen = window?.screen
-                                }
+                            // Any window changing key status: re-read once the hand-over (e.g. window to its
+                            // popover) has finished, so it doesn't read as a gap in between.
+                            NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { _ in
+                                Task { @MainActor in viewmodel.fullscreenIsFocused = isFocused() }
+                            },
+                            NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { _ in
+                                Task { @MainActor in viewmodel.fullscreenIsFocused = isFocused() }
+                            },
+                            NotificationCenter.default.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { _ in
+                                Task { @MainActor in viewmodel.fullscreenIsFocused = isFocused() }
+                            },
+                            NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { _ in
+                                Task { @MainActor in viewmodel.fullscreenIsFocused = isFocused() }
                             },
                             // occlusionState is the compositor's own live visibility signal, so it tracks a
                             // Space-switch gesture as it actually lands instead of racing isOnActiveSpace,
@@ -257,17 +389,23 @@ struct LyricFever: App {
                     }
                 }
                 .onDisappear {
+                    // Closed by the user, not by the app quitting (which should leave it to reopen).
+                    if !viewmodel.isTerminating {
+                        viewmodel.userDefaultStorage.fullscreenWasOpen = false
+                    }
                     NSApp.setActivationPolicy(.accessory)
                     viewmodel.fullscreen = false
-                    viewmodel.fullscreenScreen = nil
                     viewmodel.fullscreenOnActiveSpace = false
+                    viewmodel.fullscreenIsFocused = false
                     for token in viewmodel.fullscreenObserverTokens {
                         NotificationCenter.default.removeObserver(token)
                     }
                     viewmodel.fullscreenObserverTokens = []
                 }
         }
-        .defaultSize(width: NSScreen.mainWidth, height: NSScreen.mainHeight)
+        .defaultSize(width: min(1280, NSScreen.mainWidth), height: min(820, NSScreen.mainHeight))
+        .commands { FullscreenCommands() }
+        .windowResizability(.contentMinSize)
         Window("Lyric Fever: Onboarding", id: "onboarding") { // << here !!
             OnboardingWindow().frame(minWidth: 700, maxWidth: 700, minHeight: 600, maxHeight: 600, alignment: .center)
                 .environment(viewmodel)
