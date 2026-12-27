@@ -17,18 +17,6 @@ extension AppleMusicLyrics {
         /// The motion itself is wall-clock driven (`ArtworkGradientAnimationClock`
         /// plus `animationTimeScale`), so it runs at the same speed either way.
         static let backdropFramesPerSecond = 30
-
-        static func preferredFramesPerSecond(
-            screenMaximumFramesPerSecond: Int?
-        ) -> Int {
-            guard let screenMaximumFramesPerSecond,
-                  screenMaximumFramesPerSecond > 0
-            else {
-                return backdropFramesPerSecond
-            }
-
-            return min(backdropFramesPerSecond, screenMaximumFramesPerSecond)
-        }
     }
 
     struct ArtworkGradientAnimationClock {

@@ -70,6 +70,14 @@ extension AppleMusicLyrics {
             }
         }
 
+        /// Jumps to the newest artwork.
+        mutating func finish() {
+            sourceTextureState = pendingTextureState ?? destinationTextureState
+            destinationTextureState = sourceTextureState
+            pendingTextureState = nil
+            transitionDuration = 0
+        }
+
         func progress(at animationTime: TimeInterval) -> Float {
             guard transitionDuration > 0 else { return 1 }
             return Float(min(
@@ -159,6 +167,10 @@ extension AppleMusicLyrics {
                 pipeline.fallbackTextureState,
                 animated: animated
             )
+        }
+
+        func finishTransition() {
+            transitionState.finish()
         }
 
         func drawableSizeWillChange(_ drawableSize: CGSize) {

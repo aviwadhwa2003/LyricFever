@@ -446,8 +446,11 @@ struct FullscreenView: View {
         }
         .background {
             #if os(macOS)
-            ArtworkBackgroundView(artwork: viewmodel.artworkImage, isPlaying: viewmodel.isPlaying)
-                .ignoresSafeArea()
+            // Removed on close, so that a reopened window starts with a fresh view and the current cover.
+            if viewmodel.fullscreen {
+                ArtworkBackgroundView(artwork: viewmodel.artworkImage, isPlaying: viewmodel.isPlaying)
+                    .ignoresSafeArea()
+            }
             #endif
         }
         .onAppear {

@@ -13,7 +13,6 @@ extension AppleMusicLyrics {
     final class ArtworkGradientMetalView: MTKView, MTKViewDelegate {
         private let drawableScale: CGFloat
         private let renderer: ArtworkBackdropRenderer
-        private var isFrameRenderingAllowed = false
 
         init(
             frame frameRect: NSRect,
@@ -34,9 +33,7 @@ extension AppleMusicLyrics {
             colorPixelFormat = renderer.drawablePixelFormat
             depthStencilPixelFormat = .invalid
             sampleCount = 1
-            preferredFramesPerSecond = ArtworkGradientRenderingPolicy.preferredFramesPerSecond(
-                screenMaximumFramesPerSecond: nil
-            )
+            preferredFramesPerSecond = ArtworkGradientRenderingPolicy.backdropFramesPerSecond
             enableSetNeedsDisplay = false
             autoResizeDrawable = false
             presentsWithTransaction = false
@@ -79,24 +76,16 @@ extension AppleMusicLyrics {
             requestSingleFrame()
         }
 
-        func setRenderingState(
-            isFrameRenderingAllowed: Bool,
-            isContinuousRenderingEnabled: Bool
-        ) {
-            let stateChanged = self.isFrameRenderingAllowed != isFrameRenderingAllowed
-                || isPaused == isContinuousRenderingEnabled
-            guard stateChanged else { return }
-
-            self.isFrameRenderingAllowed = isFrameRenderingAllowed
-            isPaused = !isContinuousRenderingEnabled
-            renderer.setAnimating(isContinuousRenderingEnabled)
-        }
-
-        func setPreferredFramesPerSecond(_ framesPerSecond: Int) {
-            let normalizedFramesPerSecond = max(1, framesPerSecond)
-            guard preferredFramesPerSecond != normalizedFramesPerSecond else { return }
-
-            preferredFramesPerSecond = normalizedFramesPerSecond
+        /// Runs or freezes the display link and the animation clock together. Freezing finishes any
+        /// cross-fade, which the frozen clock never would.
+        func setAnimating(_ isAnimating: Bool) {
+            guard isPaused == isAnimating else { return }
+            isPaused = !isAnimating
+            renderer.setAnimating(isAnimating)
+            if !isAnimating {
+                renderer.finishTransition()
+                requestSingleFrame()
+            }
         }
 
         func setArtworkTexture(
@@ -118,12 +107,11 @@ extension AppleMusicLyrics {
         }
 
         func requestSingleFrame() {
-            guard isFrameRenderingAllowed, isPaused else { return }
+            guard isPaused, !bounds.isEmpty else { return }
             draw()
         }
 
         func draw(in view: MTKView) {
-            guard isFrameRenderingAllowed else { return }
             renderer.draw(in: view)
         }
 

@@ -345,6 +345,8 @@ struct LyricFever: App {
                 .preferredColorScheme(.dark)
                 .environment(viewmodel)
                 .onAppear {
+                    // Already set when the app opened the window, but not if the Window menu did.
+                    viewmodel.fullscreen = true
                     viewmodel.userDefaultStorage.fullscreenWasOpen = true
                     Task { @MainActor in
                         // Opens as a regular window; the green button (or ⌃⌘F) makes it full screen.
