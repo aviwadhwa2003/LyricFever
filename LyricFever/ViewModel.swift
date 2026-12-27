@@ -357,7 +357,30 @@ import MediaRemoteAdapter
         Task {
             mustUpdateUrgent = await updaterService.urgentUpdateExists
         }
-        
+
+        // Registered before the early returns below, so they work even when the app launches before
+        // the player or before onboarding. Like the menubar buttons, they do nothing until onboarded.
+        KeyboardShortcuts.onKeyUp(for: .init("karaoke")) { [self] in
+            guard userDefaultStorage.hasOnboarded else { return }
+            userDefaultStorage.karaoke.toggle()
+        }
+        KeyboardShortcuts.onKeyUp(for: .init("lyrics")) { [self] in
+            guard userDefaultStorage.hasOnboarded else { return }
+            showLyrics.toggle()
+        }
+        KeyboardShortcuts.onKeyUp(for: .init("translate")) { [self] in
+            guard userDefaultStorage.hasOnboarded else { return }
+            userDefaultStorage.translate.toggle()
+        }
+        KeyboardShortcuts.onKeyUp(for: .init("romanize")) { [self] in
+            guard userDefaultStorage.hasOnboarded else { return }
+            userDefaultStorage.romanize.toggle()
+        }
+        KeyboardShortcuts.onKeyUp(for: .init("fullscreen")) { [self] in
+            guard userDefaultStorage.hasOnboarded else { return }
+            displayFullscreen.toggle()
+        }
+
         // onAppear()
         print("on appear running")
         if userDefaultStorage.latestUpdateWindowShown < 23 {
@@ -379,21 +402,6 @@ import MediaRemoteAdapter
         
         isPlaying = currentPlayerInstance.isPlaying
         userDefaultStorage.hasOnboarded = currentPlayerInstance.isAuthorized
-        KeyboardShortcuts.onKeyUp(for: .init("karaoke")) { [self] in
-            userDefaultStorage.karaoke.toggle()
-        }
-        KeyboardShortcuts.onKeyUp(for: .init("lyrics")) { [self] in
-            showLyrics.toggle()
-        }
-        KeyboardShortcuts.onKeyUp(for: .init("translate")) { [self] in
-            userDefaultStorage.translate.toggle()
-        }
-        KeyboardShortcuts.onKeyUp(for: .init("romanize")) { [self] in
-            userDefaultStorage.romanize.toggle()
-        }
-        KeyboardShortcuts.onKeyUp(for: .init("fullscreen")) { [self] in
-            displayFullscreen.toggle()
-        }
         guard userDefaultStorage.hasOnboarded else {
             return
         }
