@@ -468,9 +468,6 @@ import MediaRemoteAdapter
             print("Refresh Lyrics: Failed to run network fetch")
             return
         }
-        if finalLyrics.isEmpty {
-            currentlyPlayingLyricsIndex = nil
-        }
         setNewLyricsColorTranslationRomanizationAndStartUpdater(with: finalLyrics)
 //        currentlyPlayingLyrics = finalLyrics
 //        setBackgroundColor()
@@ -590,13 +587,15 @@ import MediaRemoteAdapter
     @MainActor
     func translationTask(_ session: TranslationSession) async {
         isFetchingTranslation = true
-        let translationResponse = await TranslationService.translationTask(session, request: currentlyPlayingLyrics.map { TranslationSession.Request(lyric: $0) })
+        let lyrics = currentlyPlayingLyrics
+        let translationResponse = await TranslationService.translationTask(session, request: lyrics.map { TranslationSession.Request(lyric: $0) })
         
         switch translationResponse {
             case .success(let array):
                 print("Translation Service: isFetchingTranslation set to false due to success")
                 isFetchingTranslation = false
-                if currentlyPlayingLyrics.count == array.count {
+                // Drop the result if the lyrics were replaced while it was being translated
+                if currentlyPlayingLyrics == lyrics, lyrics.count == array.count {
                     translatedLyric = array.map {
                         $0.targetText
                     }
@@ -886,6 +885,8 @@ import MediaRemoteAdapter
             print("next time: \(nextTimestamp)")
             print("the difference is \(diff)")
             try await Task.sleep(nanoseconds: UInt64(1000000*diff))
+            // The sleep can finish just before this updater is cancelled for new lyrics
+            try Task.checkCancellation()
             print("lyrics exist: \(!currentlyPlayingLyrics.isEmpty)")
             print("last index: \(lastIndex)")
             print("currently playing lryics index: \(currentlyPlayingLyricsIndex)")
@@ -1227,6 +1228,8 @@ import MediaRemoteAdapter
     
     #if os(macOS)
     func setNewLyricsColorTranslationRomanizationAndStartUpdater(with newLyrics: [LyricLine]) {
+        // The index, translation and romanization all belong to the lyrics being replaced
+        clearDisplayedLyrics()
         currentlyPlayingLyrics = newLyrics
         setBackgroundColor()
         fetchTranslationSourceLanguage()
