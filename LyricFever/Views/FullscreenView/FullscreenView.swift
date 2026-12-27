@@ -342,7 +342,7 @@ struct FullscreenView: View {
     }
 
     @ViewBuilder func lyrics(padding: CGFloat) -> some View {
-        let lyricsEmpty = viewmodel.currentlyPlayingLyrics.isEmpty
+        let state = viewmodel.lyricsState
         ZStack {
             // Scroll view is always fully opaque so it can pre-position silently
             // while the ProgressView is covering it.
@@ -377,30 +377,32 @@ struct FullscreenView: View {
                 )
             )
             #endif
-            // ProgressView sits on top and fades out once lyrics are ready,
-            // revealing the already-positioned scroll view underneath.
-            if lyricsEmpty {
-                if viewmodel.lyricsIsEmptyPostLoad && !viewmodel.isFetching {
-                    // Like Apple Music: a plain line, with the instrumental choices under it. It waits a moment
-                    // before showing, so the instant between one song and the next (when the old song's "no
-                    // lyrics" is still set while the saved lyrics load) never flashes it. It leaves at once.
-                    noLyrics
-                        .transition(.asymmetric(
-                            insertion: .opacity.animation(.easeIn(duration: 0.3).delay(0.6)),
-                            removal: .identity))
-                } else {
-                    VStack(spacing: 10) {
-                        ProgressView()
-                        // Keeps its height while empty, so the spinner doesn't move when the name arrives.
-                        Text(viewmodel.isFetching ? viewmodel.searchingProviderName.map { "Searching \($0)…" } ?? " " : " ")
-                            .font(.callout)
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                    .transition(.opacity)
-                }
+            // Sits on top of the scroll view, which is already positioned underneath.
+            switch state {
+            case .displayed, .loading:
+                // Reading saved lyrics is too quick for a spinner to be worth showing.
+                EmptyView()
+            case .searching(let provider):
+                searching(provider: provider)
+            case .notFound:
+                // Like Apple Music: a plain line, with the instrumental choices under it.
+                noLyrics
+                    .transition(.identity)
             }
         }
-        .animation(.easeOut(duration: 0.6), value: lyricsEmpty)
+        // Only the reveal of the lyrics is animated: the spinner fades away over them.
+        .animation(.easeOut(duration: 0.6), value: state == .displayed)
+    }
+
+    func searching(provider: String?) -> some View {
+        VStack(spacing: 10) {
+            ProgressView()
+            // Keeps its height while empty, so the spinner doesn't move when the name arrives.
+            Text(provider.map { "Searching \($0)…" } ?? " ")
+                .font(.callout)
+                .foregroundStyle(.white.opacity(0.5))
+        }
+        .transition(.opacity)
     }
 
     var body: some View {
