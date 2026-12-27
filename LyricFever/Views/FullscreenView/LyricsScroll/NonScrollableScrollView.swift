@@ -20,7 +20,7 @@ final class NonScrollableScrollView: NSScrollView {
     static weak var current: NonScrollableScrollView?
     /// Set by hiding the lyrics, so the view that next shows them grows back in.
     private static var hidden = false
-    private var growsOnResize = false
+    private var needsGrowBack = false
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -48,14 +48,14 @@ final class NonScrollableScrollView: NSScrollView {
     func becomeCurrent() {
         Self.current = self
         wantsLayer = true
-        growsOnResize = Self.hidden
+        needsGrowBack = Self.hidden
         Self.hidden = false
     }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        if growsOnResize, newSize.width > 0, newSize.height > 0 {
-            growsOnResize = false
+        if needsGrowBack, newSize.width > 0, newSize.height > 0 {
+            needsGrowBack = false
             recede(hiding: false)
         }
     }
