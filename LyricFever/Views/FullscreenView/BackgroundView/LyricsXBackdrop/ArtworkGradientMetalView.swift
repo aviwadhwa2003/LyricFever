@@ -88,16 +88,8 @@ extension AppleMusicLyrics {
             }
         }
 
-        func setArtworkTexture(
-            _ artworkTexture: MTLTexture,
-            averageLuminosity: Float,
-            animated: Bool
-        ) {
-            renderer.enqueueArtworkTexture(
-                artworkTexture,
-                averageLuminosity: averageLuminosity,
-                animated: animated
-            )
+        func setArtworkTexture(_ artworkTexture: MTLTexture, animated: Bool) {
+            renderer.enqueueArtworkTexture(artworkTexture, animated: animated)
             requestSingleFrame()
         }
 

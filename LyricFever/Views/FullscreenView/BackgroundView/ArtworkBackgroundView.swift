@@ -95,11 +95,11 @@ final class ArtworkBackgroundHostView: NSView {
             .textureStorageMode: NSNumber(value: MTLStorageMode.private.rawValue),
             .textureUsage: NSNumber(value: MTLTextureUsage.shaderRead.rawValue),
         ]
-        func prepare() -> (texture: MTLTexture, luminosity: Float)? {
+        func prepare() -> MTLTexture? {
             guard let prepared = Backdrop.ArtworkBackdropImageProcessor.prepare(cgImage, maximumDimension: dimension),
-                  let texture = try? textureLoader.newTexture(cgImage: prepared.image, options: options)
+                  let texture = try? textureLoader.newTexture(cgImage: prepared, options: options)
             else { return nil }
-            return (texture, prepared.averageLuminosity)
+            return texture
         }
         if synchronously {
             show(prepare())
@@ -116,9 +116,9 @@ final class ArtworkBackgroundHostView: NSView {
 
     /// Cross-fades to the cover while animating, and otherwise cuts to it: a paused clock would hold
     /// a cross-fade at its first frame.
-    private func show(_ cover: (texture: MTLTexture, luminosity: Float)?) {
+    private func show(_ cover: MTLTexture?) {
         if let cover {
-            metalView?.setArtworkTexture(cover.texture, averageLuminosity: cover.luminosity, animated: isContinuous)
+            metalView?.setArtworkTexture(cover, animated: isContinuous)
         } else {
             metalView?.setFallbackArtwork(animated: isContinuous)
         }

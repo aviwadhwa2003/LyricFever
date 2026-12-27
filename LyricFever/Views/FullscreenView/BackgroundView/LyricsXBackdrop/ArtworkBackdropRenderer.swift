@@ -13,19 +13,19 @@ import QuartzCore
 
 extension AppleMusicLyrics {
     struct ArtworkBackdropTransitionState {
-        private(set) var sourceTextureState: ArtworkBackdropTextureState
-        private(set) var destinationTextureState: ArtworkBackdropTextureState
-        private var pendingTextureState: ArtworkBackdropTextureState?
+        private(set) var sourceTexture: MTLTexture
+        private(set) var destinationTexture: MTLTexture
+        private var pendingTexture: MTLTexture?
         private var transitionStartTime: TimeInterval = 0
         private var transitionDuration: TimeInterval = 0
 
-        init(initialTextureState: ArtworkBackdropTextureState) {
-            self.sourceTextureState = initialTextureState
-            self.destinationTextureState = initialTextureState
+        init(initialTexture: MTLTexture) {
+            self.sourceTexture = initialTexture
+            self.destinationTexture = initialTexture
         }
 
         mutating func enqueue(
-            _ textureState: ArtworkBackdropTextureState,
+            _ texture: MTLTexture,
             animated: Bool,
             animationTime: TimeInterval,
             transitionDuration: TimeInterval
@@ -35,16 +35,16 @@ extension AppleMusicLyrics {
                 transitionDuration: transitionDuration
             )
             if animated, self.transitionDuration > 0 {
-                pendingTextureState = textureState
+                pendingTexture = texture
             } else if animated {
-                sourceTextureState = destinationTextureState
-                destinationTextureState = textureState
+                sourceTexture = destinationTexture
+                destinationTexture = texture
                 transitionStartTime = animationTime
                 self.transitionDuration = transitionDuration
             } else {
-                sourceTextureState = textureState
-                destinationTextureState = textureState
-                pendingTextureState = nil
+                sourceTexture = texture
+                destinationTexture = texture
+                pendingTexture = nil
                 transitionStartTime = animationTime
                 self.transitionDuration = 0
             }
@@ -60,11 +60,11 @@ extension AppleMusicLyrics {
                 return
             }
 
-            sourceTextureState = destinationTextureState
+            sourceTexture = destinationTexture
             self.transitionDuration = 0
-            if let pendingTextureState {
-                self.pendingTextureState = nil
-                destinationTextureState = pendingTextureState
+            if let pendingTexture {
+                self.pendingTexture = nil
+                destinationTexture = pendingTexture
                 transitionStartTime = animationTime
                 self.transitionDuration = transitionDuration
             }
@@ -72,9 +72,9 @@ extension AppleMusicLyrics {
 
         /// Jumps to the newest artwork.
         mutating func finish() {
-            sourceTextureState = pendingTextureState ?? destinationTextureState
-            destinationTextureState = sourceTextureState
-            pendingTextureState = nil
+            sourceTexture = pendingTexture ?? destinationTexture
+            destinationTexture = sourceTexture
+            pendingTexture = nil
             transitionDuration = 0
         }
 
@@ -84,13 +84,6 @@ extension AppleMusicLyrics {
                 1,
                 max(0, (animationTime - transitionStartTime) / transitionDuration)
             ))
-        }
-
-        func averageLuminosity(at animationTime: TimeInterval) -> Float {
-            let transitionProgress = progress(at: animationTime)
-            return sourceTextureState.averageLuminosity
-                + (destinationTextureState.averageLuminosity
-                    - sourceTextureState.averageLuminosity) * transitionProgress
         }
     }
 
@@ -132,7 +125,7 @@ extension AppleMusicLyrics {
             self.pipeline = pipeline
             self.drawablePixelFormat = pipeline.drawablePixelFormat
             self.transitionState = ArtworkBackdropTransitionState(
-                initialTextureState: pipeline.fallbackTextureState
+                initialTexture: pipeline.fallbackTexture
             )
         }
 
@@ -148,25 +141,12 @@ extension AppleMusicLyrics {
             animationClock.setPaused(!isAnimating, timestamp: CACurrentMediaTime())
         }
 
-        func enqueueArtworkTexture(
-            _ artworkTexture: MTLTexture,
-            averageLuminosity: Float,
-            animated: Bool
-        ) {
-            enqueueTextureState(
-                ArtworkBackdropTextureState(
-                    texture: artworkTexture,
-                    averageLuminosity: min(1, max(0, averageLuminosity))
-                ),
-                animated: animated
-            )
+        func enqueueArtworkTexture(_ artworkTexture: MTLTexture, animated: Bool) {
+            enqueueTexture(artworkTexture, animated: animated)
         }
 
         func enqueueFallbackTexture(animated: Bool) {
-            enqueueTextureState(
-                pipeline.fallbackTextureState,
-                animated: animated
-            )
+            enqueueTexture(pipeline.fallbackTexture, animated: animated)
         }
 
         func finishTransition() {
@@ -193,8 +173,8 @@ extension AppleMusicLyrics.ArtworkBackdropRenderer {
             transitionDuration: pipeline.artworkTransitionDuration
         )
         let context = AppleMusicLyrics.ArtworkBackdropFrameContext(
-            sourceTextureState: transitionState.sourceTextureState,
-            destinationTextureState: transitionState.destinationTextureState,
+            sourceTexture: transitionState.sourceTexture,
+            destinationTexture: transitionState.destinationTexture,
             transitionProgress: transitionState.progress(at: animationTime),
             animationTime: animationTime,
             drawableSize: metalView.drawableSize,
@@ -217,13 +197,13 @@ extension AppleMusicLyrics.ArtworkBackdropRenderer {
         commandBuffer.commit()
     }
 
-    fileprivate func enqueueTextureState(
-        _ textureState: AppleMusicLyrics.ArtworkBackdropTextureState,
+    fileprivate func enqueueTexture(
+        _ texture: MTLTexture,
         animated: Bool
     ) {
         let animationTime = animationClock.elapsedTime(at: CACurrentMediaTime())
         transitionState.enqueue(
-            textureState,
+            texture,
             animated: animated,
             animationTime: animationTime,
             transitionDuration: pipeline.artworkTransitionDuration

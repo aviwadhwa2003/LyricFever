@@ -37,20 +37,6 @@ extension AppleMusicLyrics {
             segmentCountPerDimension * segmentCountPerDimension * 6
         }
 
-        /// Vertices for the five-segment presets `TSLBackdropMetalView` uses;
-        /// any other base grid falls back to an unwarped identity surface.
-        func makeVertices(meshVariant: Int = 1) -> [ArtworkBackdropMeshVertex] {
-            let controlPoints = if baseControlPointCount == 6 {
-                ArtworkBackdropMeshPresets.controlPoints(variant: meshVariant)
-            } else {
-                identityControlPoints()
-            }
-            return makeVertices(
-                sourceControlPoints: controlPoints.source,
-                destinationControlPoints: controlPoints.destination
-            )
-        }
-
         /// Refines explicit source and destination control surfaces. Both
         /// arrays hold `baseControlPointCount²` unit-square points in row-major
         /// order; positions land in clip space as `2 × point − 1` while the
@@ -98,19 +84,6 @@ extension AppleMusicLyrics {
                     )
                 }
             }
-        }
-
-        private func identityControlPoints() -> (
-            source: [SIMD2<Float>],
-            destination: [SIMD2<Float>]
-        ) {
-            let points = (0 ..< baseControlPointCount * baseControlPointCount).map { pointIndex in
-                SIMD2<Float>(
-                    Float(pointIndex % baseControlPointCount) / Float(baseControlPointCount - 1),
-                    Float(pointIndex / baseControlPointCount) / Float(baseControlPointCount - 1)
-                )
-            }
-            return (points, points)
         }
 
         /// Regular-grid Catmull-Clark subdivision. Boundary curves use the
