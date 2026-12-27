@@ -265,7 +265,8 @@ extension AppleMusicLyrics {
                 pinchMix: configuration.pinchMix,
                 saturation: environment.saturation,
                 whiteMix: configuration.whiteMix,
-                darken: configuration.darken(isDarkAppearance: context.isDarkAppearance)
+                darken: configuration.darken(isDarkAppearance: context.isDarkAppearance),
+                spectrum: context.spectrum
             )
         }
 

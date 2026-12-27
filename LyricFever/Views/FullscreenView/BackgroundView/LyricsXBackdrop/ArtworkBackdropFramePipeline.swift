@@ -25,6 +25,9 @@ extension AppleMusicLyrics {
         let drawableSize: CGSize
         let backingScaleFactor: CGFloat
         let isDarkAppearance: Bool
+        /// Audio levels, roughly 0...1: `x` and `y` swell the artwork copies, `x` also adds contrast
+        /// and `z` adds saturation. All zero leaves the backdrop unaffected by the audio.
+        let spectrum: SIMD4<Float>
     }
 
     enum ArtworkBackdropResourcePreparation {

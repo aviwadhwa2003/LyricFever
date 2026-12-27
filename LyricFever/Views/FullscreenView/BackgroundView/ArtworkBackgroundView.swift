@@ -10,13 +10,15 @@ import MetalKit
 struct ArtworkBackgroundView: NSViewRepresentable {
     let artwork: NSImage?
     let isPlaying: Bool
+    /// Live audio levels for the backdrop to react to (see `ArtworkBackdropFrameContext.spectrum`).
+    var spectrum: SIMD4<Float> = .zero
 
     func makeNSView(context: Context) -> ArtworkBackgroundHostView {
         ArtworkBackgroundHostView()
     }
 
     func updateNSView(_ view: ArtworkBackgroundHostView, context: Context) {
-        view.update(artwork: artwork, isPlaying: isPlaying)
+        view.update(artwork: artwork, isPlaying: isPlaying, spectrum: spectrum)
     }
 }
 
@@ -63,7 +65,8 @@ final class ArtworkBackgroundHostView: NSView {
         occlusionObserver.map(NotificationCenter.default.removeObserver)
     }
 
-    func update(artwork: NSImage?, isPlaying: Bool) {
+    func update(artwork: NSImage?, isPlaying: Bool, spectrum: SIMD4<Float>) {
+        metalView?.setSpectrum(spectrum)
         self.isPlaying = isPlaying
         updateRenderingState()
         guard artwork !== self.artwork || artworkGeneration == 0 else { return }

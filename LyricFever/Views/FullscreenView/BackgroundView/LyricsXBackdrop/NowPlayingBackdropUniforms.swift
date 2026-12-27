@@ -24,7 +24,7 @@ extension AppleMusicLyrics {
         }
     }
 
-    /// Mirrors `NowPlayingBackdropUniforms` in the shader; 336 bytes. The
+    /// Mirrors `NowPlayingBackdropUniforms` in the shader; 352 bytes. The
     /// order and padding are what makes the Swift and Metal layouts agree, and
     /// `NowPlayingBackdropUniformsTests` pins every offset.
     struct NowPlayingBackdropUniforms {
@@ -41,5 +41,7 @@ extension AppleMusicLyrics {
         var saturation: Float
         var whiteMix: Float
         var darken: Float
+        var padding: Float = 0
+        var spectrum: SIMD4<Float>
     }
 }

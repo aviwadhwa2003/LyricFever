@@ -25,5 +25,5 @@ Changes made to the copied files:
   to the last stage so white lyrics stay readable (at least 3.4:1) on any cover.
 - `NowPlayingBackdropConfiguration.swift`: smaller blur radius, lighter darkening, and a finer mesh
   so the folds stay smooth.
-- Cover brightness measurement and audio-reactive inputs, which nothing used, are removed.
+- Cover brightness measurement, which nothing used, is removed.
 - `AppleMusicLyrics.swift`: new, a namespace.

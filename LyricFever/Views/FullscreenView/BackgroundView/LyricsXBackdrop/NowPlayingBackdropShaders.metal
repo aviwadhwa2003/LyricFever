@@ -38,6 +38,8 @@ struct NowPlayingBackdropUniforms {
     float saturation;
     float whiteMix;
     float darken;
+    float padding;
+    float4 spectrum;
 };
 
 struct NowPlayingQuadVertexOutput {
@@ -94,7 +96,7 @@ float4x4 nowPlayingClockwiseRotation(float angle) {
 }
 
 // RotatingArtworkRenderer vertex:
-// position = view' × model × rotation(time / timeScale) × vertex,
+// position = skew × view' × model × rotation(time / timeScale) × vertex,
 // where view' also turns with the reference instance's angle when one is set.
 vertex NowPlayingRotationVertexOutput nowPlayingRotationVertex(
     const device NowPlayingQuadVertex *vertices [[buffer(0)]],
@@ -112,7 +114,15 @@ vertex NowPlayingRotationVertexOutput nowPlayingRotationVertex(
         viewMatrix = viewMatrix * nowPlayingClockwiseRotation(angularTime / referenceTimeScale);
     }
 
-    float4x4 transform = viewMatrix * instance.modelMatrix
+    float spectrumMix = mix(uniforms.spectrum.x, uniforms.spectrum.y, 0.1);
+    float skew = 1.0 + 0.33 * spectrumMix * spectrumMix;
+    float4x4 skewMatrix = float4x4(
+        float4(skew, 0.0, 0.0, 0.0),
+        float4(0.0, skew, 0.0, 0.0),
+        float4(0.0, 0.0, 1.0, 0.0),
+        float4(0.0, 0.0, 0.0, 1.0)
+    );
+    float4x4 transform = skewMatrix * viewMatrix * instance.modelMatrix
         * nowPlayingClockwiseRotation(angularTime / instance.timeScale);
 
     NowPlayingRotationVertexOutput output;
@@ -122,8 +132,8 @@ vertex NowPlayingRotationVertexOutput nowPlayingRotationVertex(
     return output;
 }
 
-// RotatingArtworkRenderer fragment: darken (a little more per instance)
-// and saturate in gamma space. Values may leave 0...1; the half-float
+// RotatingArtworkRenderer fragment: darken (a little more per instance),
+// contrast and saturate in gamma space. Values may leave 0...1; the half-float
 // canvas keeps them until the LUT stage clamps.
 fragment float4 nowPlayingRotationFragment(
     NowPlayingRotationVertexOutput input [[stage_in]],
@@ -135,8 +145,9 @@ fragment float4 nowPlayingRotationFragment(
 
     float darken = uniforms.darken + float(input.instanceIdentifier) * 0.0075;
     color = mix(color, float3(0.0), darken);
+    color = (color - 0.5) * (1.0 + uniforms.spectrum.x * 0.076) + 0.5;
 
-    float saturation = uniforms.saturation;
+    float saturation = uniforms.saturation + uniforms.spectrum.z * 0.166;
     float3x3 saturationMatrix = float3x3(
         float3(0.213 + 0.787 * saturation, 0.213 - 0.213 * saturation, 0.213 - 0.213 * saturation),
         float3(0.715 - 0.715 * saturation, 0.715 + 0.285 * saturation, 0.715 - 0.715 * saturation),

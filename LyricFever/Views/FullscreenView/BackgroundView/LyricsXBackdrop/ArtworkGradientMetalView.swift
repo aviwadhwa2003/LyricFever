@@ -88,6 +88,11 @@ extension AppleMusicLyrics {
             }
         }
 
+        /// Picked up by the next frame; a paused view is not redrawn for it.
+        func setSpectrum(_ spectrum: SIMD4<Float>) {
+            renderer.spectrum = spectrum
+        }
+
         func setArtworkTexture(_ artworkTexture: MTLTexture, animated: Bool) {
             renderer.enqueueArtworkTexture(artworkTexture, animated: animated)
             requestSingleFrame()

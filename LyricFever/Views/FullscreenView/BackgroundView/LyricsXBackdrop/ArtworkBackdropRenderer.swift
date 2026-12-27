@@ -107,6 +107,7 @@ extension AppleMusicLyrics {
         private var animationClock = ArtworkGradientAnimationClock()
         private var backingScaleFactor: CGFloat = 1
         private var isDarkAppearance = true
+        var spectrum: SIMD4<Float> = .zero
 
         init(
             device metalDevice: MTLDevice,
@@ -179,7 +180,8 @@ extension AppleMusicLyrics.ArtworkBackdropRenderer {
             animationTime: animationTime,
             drawableSize: metalView.drawableSize,
             backingScaleFactor: backingScaleFactor,
-            isDarkAppearance: isDarkAppearance
+            isDarkAppearance: isDarkAppearance,
+            spectrum: spectrum
         )
         guard pipeline.prepareResources(for: context) != .failed,
               let commandBuffer = commandQueue.makeCommandBuffer()
