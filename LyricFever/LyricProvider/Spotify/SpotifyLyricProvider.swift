@@ -78,7 +78,6 @@ class SpotifyLyricProvider: LyricProvider {
 //            guard let firstSecret = secretVersions else {
 //                throw NSError(domain: "SpotifyLyricProvider", code: 1, userInfo: [NSLocalizedDescriptionKey: "No secret found"])
 //            }
-            print("Secret is \(firstSecret)")
             return firstSecret.message
         }
     }
@@ -125,8 +124,13 @@ class SpotifyLyricProvider: LyricProvider {
 
                 var request = URLRequest(url: url)
                 request.setValue("sp_dc=\(ViewModel.shared.userDefaultStorage.cookie)", forHTTPHeaderField: "Cookie")
-                let accessTokenData = try await fakeSpotifyUserAgentSession.data(for: request)
-                print(String(decoding: accessTokenData.0, as: UTF8.self))
+                let accessTokenData: (Data, URLResponse)
+                do {
+                    accessTokenData = try await fakeSpotifyUserAgentSession.data(for: request)
+                } catch let error as URLError {
+                    // Callers print this error, and it would include the URL with the one-time code
+                    throw URLError(error.code, userInfo: [NSLocalizedDescriptionKey: error.localizedDescription])
+                }
                 do {
                     accessToken = try JSONDecoder().decode(AccessTokenJSON.self, from: accessTokenData.0)
                     print("ACCESS TOKEN IS SAVED")
@@ -178,7 +182,6 @@ class SpotifyLyricProvider: LyricProvider {
         if let accessToken, let url = URL(string: "https://spclient.wg.spotify.com/color-lyrics/v2/track/\(trackID)?format=json&vocalRemoval=false") {
             var request = URLRequest(url: url)
             request.addValue("WebPlayer", forHTTPHeaderField: "app-platform")
-            print("the access token is \(accessToken.accessToken)")
             request.addValue("Bearer \(accessToken.accessToken)", forHTTPHeaderField: "authorization")
             print("Requesting Spotify lyric data")
             try Task.checkCancellation()
