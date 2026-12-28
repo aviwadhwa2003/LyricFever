@@ -69,6 +69,7 @@ struct SearchWindow: View {
                         viewmodel.currentlyPlayingLyricsIndex = nil
                     }
                     
+                    viewmodel.cancelLyricFetch()
                     viewmodel.setNewLyricsColorTranslationRomanizationAndStartUpdater(with: cleanLyrics)
                     guard let spotifyID = viewmodel.currentlyPlaying else {
                         return
