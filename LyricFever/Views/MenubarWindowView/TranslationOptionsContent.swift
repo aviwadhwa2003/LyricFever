@@ -76,10 +76,10 @@ struct TranslationOptionsContent: View {
 //        .onChange(of: viewmodel.translationSourceLanguage) {
 //        }
         Section("Translation Settings for All Songs") {
-            Picker("Target Language", selection: $viewmodel.userDefaultStorage.translationTargetLanguage) {
-                Text("System (\(viewmodel.systemLocaleString))").tag(nil as Locale.Language?)
+            Picker("Target Language", selection: $viewmodel.userDefaultStorage.translationTargetLanguageIdentifier) {
+                Text("System (\(viewmodel.systemLocaleString))").tag(nil as String?)
                 ForEach(supportedLanguages, id: \.maximalIdentifier) { language in
-                    Text(Locale.current.localizedString(forIdentifier: language.minimalIdentifier) ?? language.maximalIdentifier).tag(language)
+                    Text(Locale.current.localizedString(forIdentifier: language.minimalIdentifier) ?? language.maximalIdentifier).tag(language.maximalIdentifier)
                 }
             }
         }
