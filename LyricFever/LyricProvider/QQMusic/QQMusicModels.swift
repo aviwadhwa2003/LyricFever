@@ -31,16 +31,28 @@ struct QQMusicSongItem: Decodable {
     let singer: String
 }
 
-/// fcg_play_single_song.fcg, asked for the album and length, which the search endpoint leaves out.
-struct QQMusicSongDetailResponse: Decodable {
-    let data: [Song]
+/// client_search_cp: `{ "code": 0, "data": { "song": { "list": [ … ] } } }`.
+struct QQMusicFullSearchResponse: Decodable {
+    let code: Int
+    let data: DataField
+
+    struct DataField: Decodable {
+        let song: SongList
+
+        struct SongList: Decodable {
+            let list: [Song]
+        }
+    }
 
     struct Song: Decodable {
-        let album: Album
+        let songid: Int
+        let songname: String
+        let singer: [Singer]
+        let albumname: String
         /// Length in seconds.
-        let interval: Int?
+        let interval: Int
 
-        struct Album: Decodable {
+        struct Singer: Decodable {
             let name: String
         }
     }

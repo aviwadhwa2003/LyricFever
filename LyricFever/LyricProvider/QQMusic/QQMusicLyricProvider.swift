@@ -2,8 +2,8 @@
 //  QQMusicLyricProvider.swift
 //  Lyric Fever
 //
-//  QQ Music fallback lyric source. Search hits QQ Music's musicu.fcg "DoSearchForQQMusicDesktop"
-//  endpoint (plain POST JSON, no auth), and lyrics come from lyric_download.fcg as a small XML
+//  QQ Music fallback lyric source. Automatic fetching searches smartbox_new.fcg (suggestions), the search
+//  window searches client_search_cp, and lyrics come from lyric_download.fcg as a small XML
 //  envelope wrapping a hex/3DES/zlib-encrypted "QRC" blob — see QQMusicQrcDecoder.swift and
 //  QQMusicDES.swift. Ported from MxIris-LyricsX-Project/LyricsKit
 //  (https://github.com/MxIris-LyricsX-Project/LyricsKit), adapted to this codebase's plain
@@ -46,12 +46,24 @@ class QQMusicLyricProvider: LyricProvider {
         return result.data.song.itemlist
     }
 
-    private func songDetail(forMusicID musicID: Int) async throws -> QQMusicSongDetailResponse.Song? {
-        let url = URL(string: "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg?songid=\(musicID)&format=json")!
+    /// The full search, for the search window. `search(term:)` only offers a few suggestions, and nothing
+    /// for most titles. LyricsX also asks musicu.fcg, which fails with code 2001 more often than not.
+    private func fullSearch(term: String) async throws -> [QQMusicFullSearchResponse.Song] {
+        var components = URLComponents(string: "https://c.y.qq.com/soso/fcgi-bin/client_search_cp")!
+        components.queryItems = [
+            URLQueryItem(name: "w", value: term),
+            URLQueryItem(name: "p", value: "1"),
+            URLQueryItem(name: "n", value: "5"),
+            URLQueryItem(name: "format", value: "json"),
+        ]
+        guard let url = components.url else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
         request.setValue("https://y.qq.com/", forHTTPHeaderField: "Referer")
+
         let (data, _) = try await session.data(for: request)
-        return try JSONDecoder().decode(QQMusicSongDetailResponse.self, from: data).data.first
+        let result = try JSONDecoder().decode(QQMusicFullSearchResponse.self, from: data)
+        guard result.code == 0 else { return [] }
+        return result.data.song.list
     }
 
     private func fetchLyricsXML(musicID: Int) async throws -> String {
@@ -105,14 +117,11 @@ class QQMusicLyricProvider: LyricProvider {
     }
 
     func search(trackName: String, artistName: String) async throws -> [SongResult] {
-        let candidates = try await search(term: "\(trackName) \(artistName)")
+        let songs = try await fullSearch(term: "\(trackName) \(artistName)")
         var results: [SongResult] = []
-        for item in candidates.prefix(5) {
-            guard let musicID = Int(item.id) else { continue }
-            guard let lyrics = try? await lyricLines(forMusicID: musicID), !lyrics.isEmpty else { continue }
-            // Missing details must not cost us the result.
-            let detail = try? await songDetail(forMusicID: musicID)
-            results.append(SongResult(lyricType: "QQMusic", songName: item.name, albumName: detail?.album.name ?? "", artistName: item.singer, lyrics: lyrics, durationMS: detail?.interval.map { $0 * 1000 }))
+        for song in songs.prefix(5) {
+            guard let lyrics = try? await lyricLines(forMusicID: song.songid), !lyrics.isEmpty else { continue }
+            results.append(SongResult(lyricType: "QQMusic", songName: song.songname, albumName: song.albumname, artistName: song.singer.map(\.name).joined(separator: ", "), lyrics: lyrics, durationMS: song.interval * 1000))
         }
         return results
     }

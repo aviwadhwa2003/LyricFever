@@ -24,7 +24,7 @@ enum SearchRanking {
     /// 0...1: the title counts most, then the artist.
     static func score(_ result: SongResult, for query: Query) -> Double {
         var total = 0.6 * titleSimilarity(result.songName, query.trackName)
-            + 0.4 * nameSimilarity(result.artistName, query.artistName)
+            + 0.4 * artistSimilarity(result.artistName, query.artistName)
         // A track of another length is likely another edit, timed differently. Two seconds is rounding;
         // from ten seconds out the penalty is in full, enough to drop it from the good matches.
         if query.durationMS > 0, let duration = result.durationMS, duration > 0 {
@@ -101,6 +101,13 @@ enum SearchRanking {
         let similarity = TextSimilarity.editSimilarity(found, wanted)
         guard !found.isEmpty, !wanted.isEmpty, found.contains(wanted) || wanted.contains(found) else { return similarity }
         return max(similarity, 0.9)
+    }
+
+    /// "米津玄師" can't be compared letter by letter with "Kenshi Yonezu". Such a name may well be right, so
+    /// it ranks above an artist who is plainly someone else, though not as a good match.
+    private static func artistSimilarity(_ found: String, _ wanted: String) -> Double {
+        let similarity = nameSimilarity(found, wanted)
+        return isLatin(found) == isLatin(wanted) ? similarity : max(similarity, 0.4)
     }
 
     private static func folded(_ text: String) -> String {
