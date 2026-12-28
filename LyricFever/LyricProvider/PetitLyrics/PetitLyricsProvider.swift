@@ -41,7 +41,7 @@ class PetitLyricsProvider: LyricProvider {
         return PetitLyricsParser.songs(from: data)
     }
 
-    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {
+    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?, durationMS _: Int?) async throws -> NetworkFetchReturn {
         guard isEnabled, let currentlyPlayingArtist else {
             return NetworkFetchReturn(lyrics: [], colorData: nil)
         }

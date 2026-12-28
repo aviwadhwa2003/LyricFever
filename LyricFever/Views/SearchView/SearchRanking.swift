@@ -2,8 +2,9 @@
 //  SearchRanking.swift
 //  Lyric Fever
 //
-//  Orders search results by how closely they match what was searched for. The length comparison and the
-//  list of accompaniment labels take after LyricsKit's quality score (LyricsX).
+//  Orders search results by how closely they match what was searched for, and tells automatic fetching
+//  which are the playing song. The length comparison and the list of accompaniment labels take after
+//  LyricsKit's quality score (LyricsX).
 //
 
 import Foundation
@@ -60,7 +61,7 @@ enum SearchRanking {
     /// Version labels that aren't single words, or are written without spaces around them.
     private static let versionPhrases = ["off vocal", "off-vocal", "offvocal", "a capella", "伴奏", "无人声", "纯音乐", "伴唱", "卡拉ok"]
 
-    private static func titleSimilarity(_ found: String, _ wanted: String) -> Double {
+    static func titleSimilarity(_ found: String, _ wanted: String) -> Double {
         let found = title(found), wanted = title(wanted)
         let similarity = TextSimilarity.editSimilarity(found.name, wanted.name)
         if found.versions != wanted.versions { return similarity * 0.6 }
@@ -87,7 +88,7 @@ enum SearchRanking {
     }
 
     /// An artist or album name: one inside the other ("A" and "A, B") is nearly as good as equal.
-    private static func nameSimilarity(_ found: String, _ wanted: String) -> Double {
+    static func nameSimilarity(_ found: String, _ wanted: String) -> Double {
         let found = folded(found), wanted = folded(wanted)
         let similarity = TextSimilarity.editSimilarity(found, wanted)
         guard !found.isEmpty, !wanted.isEmpty, found.contains(wanted) || wanted.contains(found) else { return similarity }
@@ -95,6 +96,8 @@ enum SearchRanking {
     }
 
     private static func folded(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        let text = text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        // The Chinese providers write simplified characters where the player may have traditional ones.
+        return text.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? text
     }
 }

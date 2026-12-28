@@ -7,7 +7,7 @@
 //  envelope wrapping a hex/3DES/zlib-encrypted "QRC" blob — see QQMusicQrcDecoder.swift and
 //  QQMusicDES.swift. Ported from MxIris-LyricsX-Project/LyricsKit
 //  (https://github.com/MxIris-LyricsX-Project/LyricsKit), adapted to this codebase's plain
-//  URLSession networking and existing similarity-matching pattern (see KugouLyricProvider).
+//  URLSession networking and matching pattern (see KugouLyricProvider).
 //
 //  This file is a modified version of a file from LyricsKit and, unlike the rest of
 //  this project, is licensed under the Mozilla Public License, v. 2.0. This Source Code
@@ -17,7 +17,6 @@
 //
 
 import Foundation
-import StringMetric
 
 class QQMusicLyricProvider: LyricProvider {
     var providerName = "QQMusic Lyric Provider"
@@ -84,22 +83,30 @@ class QQMusicLyricProvider: LyricProvider {
         return QQMusicQrcDecoder.parseLyricLines(from: decrypted)
     }
 
-    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {
+    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?, durationMS: Int?) async throws -> NetworkFetchReturn {
         guard let currentlyPlayingArtist else {
             return NetworkFetchReturn(lyrics: [], colorData: nil)
         }
-        let candidates = try await search(term: "\(trackName) \(currentlyPlayingArtist)")
-        // Check every candidate in order rather than giving up after the first one fails to
-        // match, matching the pattern already used by KugouLyricProvider/NetEaseLyricProvider.
-        for item in candidates {
+        let song = PlayingSong(trackName: trackName, artistName: currentlyPlayingArtist, albumName: currentAlbumName ?? "", durationMS: durationMS ?? 0)
+        var matches: [(musicID: Int, match: PlayingSong.Match)] = []
+        for item in try await search(term: song.searchTerm) {
             guard let musicID = Int(item.id) else { continue }
-            let conditions = [
-                trackName.distance(between: item.name) > 0.75,
-                currentlyPlayingArtist.distance(between: item.singer) > 0.75,
-            ]
-            guard conditions.filter({ $0 }).count >= 1 else { continue }
-            guard let lyrics = try? await lyricLines(forMusicID: musicID), !lyrics.isEmpty else { continue }
-            return NetworkFetchReturn(lyrics: lyrics, colorData: nil)
+            // The search leaves out the album and length
+            let detail = try? await songDetail(forMusicID: musicID)
+            if let match = song.match(title: item.name, artist: item.singer, album: detail?.album.name ?? "", durationMS: detail?.interval.map { $0 * 1000 }) {
+                matches.append((musicID, match))
+            }
+        }
+        // Check every match in order rather than giving up after the first one has no lyrics,
+        // matching the pattern already used by KugouLyricProvider/NetEaseLyricProvider.
+        for match in PlayingSong.Match.allCases {
+            for candidate in matches where candidate.match == match {
+                guard let lyrics = try? await lyricLines(forMusicID: candidate.musicID), !lyrics.isEmpty else { continue }
+                if lyrics.isInstrumentalPlaceholder {
+                    return NetworkFetchReturn(lyrics: [], colorData: nil, isInstrumental: true)
+                }
+                return NetworkFetchReturn(lyrics: lyrics, colorData: nil)
+            }
         }
         return NetworkFetchReturn(lyrics: [], colorData: nil)
     }

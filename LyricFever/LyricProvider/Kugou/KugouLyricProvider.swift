@@ -15,7 +15,6 @@
 //
 
 import Foundation
-import StringMetric
 
 class KugouLyricProvider: LyricProvider {
     var providerName = "Kugou Lyric Provider"
@@ -81,35 +80,36 @@ class KugouLyricProvider: LyricProvider {
         return KugouKrcDecoder.parseLyricLines(from: krcText)
     }
 
-    // First matching candidate whose song/singer name is a reasonable match for what's
-    // actually playing — Kugou's search step alone doesn't return a song/artist name to
-    // check against (only a content hash), so the similarity check happens one step later,
-    // against the richer candidate metadata.
-    private func bestCandidate(for infos: [KugouSearchResult.Info], trackName: String, artistName: String?) async -> KugouSearchCandidates.Candidate? {
+    // First candidate that is the playing song — Kugou's search step alone doesn't return a
+    // song/artist name to check against (only a content hash), so the check happens one step
+    // later, against the richer candidate metadata.
+    private func bestCandidate(for infos: [KugouSearchResult.Info], song: PlayingSong) async -> KugouSearchCandidates.Candidate? {
+        var otherScript: KugouSearchCandidates.Candidate?
         for info in infos {
             guard let candidatesResponse = try? await candidates(hash: info.hash, albumAudioID: info.albumAudioID),
                   let candidate = candidatesResponse.candidates.first else { continue }
-            if let artistName {
-                let conditions = [
-                    trackName.distance(between: candidate.song) > 0.75,
-                    artistName.distance(between: candidate.singer) > 0.75,
-                ]
-                guard conditions.filter({ $0 }).count >= 1 else { continue }
+            switch song.match(title: candidate.song, artist: candidate.singer, album: info.albumName ?? "", durationMS: candidate.duration) {
+            case .names: return candidate
+            case .otherScript: otherScript = otherScript ?? candidate
+            case nil: continue
             }
-            return candidate
         }
-        return nil
+        return otherScript
     }
 
-    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {
+    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?, durationMS: Int?) async throws -> NetworkFetchReturn {
         guard let currentlyPlayingArtist else {
             return NetworkFetchReturn(lyrics: [], colorData: nil)
         }
-        let result = try await search(term: "\(trackName) \(currentlyPlayingArtist)")
-        guard let candidate = await bestCandidate(for: result.data.info, trackName: trackName, artistName: currentlyPlayingArtist) else {
+        let song = PlayingSong(trackName: trackName, artistName: currentlyPlayingArtist, albumName: currentAlbumName ?? "", durationMS: durationMS ?? 0)
+        let result = try await search(term: song.searchTerm)
+        guard let candidate = await bestCandidate(for: result.data.info, song: song) else {
             return NetworkFetchReturn(lyrics: [], colorData: nil)
         }
         let lyrics = try await downloadLyrics(candidate: candidate)
+        if lyrics.isInstrumentalPlaceholder {
+            return NetworkFetchReturn(lyrics: [], colorData: nil, isInstrumental: true)
+        }
         return NetworkFetchReturn(lyrics: lyrics, colorData: nil)
     }
 

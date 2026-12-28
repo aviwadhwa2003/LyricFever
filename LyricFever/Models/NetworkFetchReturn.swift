@@ -8,6 +8,8 @@
 struct NetworkFetchReturn {
     let lyrics: [LyricLine]
     let colorData: Int32?
+    /// The provider said this song has no words, so no other provider needs asking.
+    var isInstrumental = false
     
     func processed(withSongName songName: String, duration: Int) -> NetworkFetchReturn {
         let filtered = lyrics.filter { !$0.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }

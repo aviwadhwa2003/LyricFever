@@ -15,7 +15,6 @@
 //
 
 import Foundation
-import StringMetric
 
 class NetEaseLyricProvider: LyricProvider {
     var providerName = "NetEase Lyric Provider"
@@ -99,48 +98,33 @@ class NetEaseLyricProvider: LyricProvider {
         return LyricsParser(lyrics: fixed).lyrics
     }
 
-    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {
-        guard let currentlyPlayingArtist, let currentAlbumName else {
+    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?, durationMS: Int?) async throws -> NetworkFetchReturn {
+        guard let currentlyPlayingArtist else {
             return NetworkFetchReturn(lyrics: [], colorData: nil)
         }
-        let neteasesearch = try await performSearch(term: "\(trackName) \(currentlyPlayingArtist)", limit: 5)
+        let song = PlayingSong(trackName: trackName, artistName: currentlyPlayingArtist, albumName: currentAlbumName ?? "", durationMS: durationMS ?? 0)
+        let neteasesearch = try await performSearch(term: song.searchTerm, limit: 5)
         // The best match isn't always the top search hit (e.g. for covers/remixes), so check
         // every candidate in order rather than giving up after the first one fails to match —
         // matching how the Kugou provider's bestCandidate already behaves.
-        for rawNeteaseResult in neteasesearch.result.songs {
-            guard let rawNeteaseArtist = rawNeteaseResult.artists.first else { continue }
-            // NetEase's search endpoint (unlike the eapi lyrics endpoint) HTML-entity-encodes
-            // non-ASCII text in name fields, so these need unescaping before they're fit for
-            // similarity comparison or display.
-            let neteaseName = unescapeHTMLEntities(in: rawNeteaseResult.name)
-            let neteaseArtistName = unescapeHTMLEntities(in: rawNeteaseArtist.name)
-            let neteaseAlbumName = unescapeHTMLEntities(in: rawNeteaseResult.album.name)
+        for match in PlayingSong.Match.allCases {
+            for result in neteasesearch.result.songs {
+                guard let artist = result.artists.first else { continue }
+                // NetEase's search endpoint (unlike the eapi lyrics endpoint) HTML-entity-encodes
+                // non-ASCII text in name fields, so these need unescaping before they're compared.
+                guard song.match(title: unescapeHTMLEntities(in: result.name), artist: unescapeHTMLEntities(in: artist.name), album: unescapeHTMLEntities(in: result.album.name), durationMS: result.duration) == match,
+                      let neteaseLyrics = try? await fetchLyrics(trackID: result.id) else { continue }
 
-            let conditions = [
-                trackName.distance(between: neteaseName) > 0.75,
-                currentlyPlayingArtist.distance(between: neteaseArtistName) > 0.75,
-                currentAlbumName.distance(between: neteaseAlbumName) > 0.75,
-            ]
-            let trueCount = conditions.filter { $0 }.count
-            print("Similarity index: for track \(trackName) and netease reply \(neteaseName) is \(trackName.distance(between: neteaseName))")
-            print("Similarity index: for album \(currentAlbumName) and netease reply \(neteaseAlbumName) is \(currentAlbumName.distance(between: neteaseAlbumName))")
-            print("Similarity index: for artist \(currentlyPlayingArtist) and netease reply \(neteaseArtistName) is \(currentlyPlayingArtist.distance(between: neteaseArtistName))")
-            // I need at least 2 conditions to be met: track name, or album, or artist name, match 75% of the way
-            guard trueCount >= 2 else {
-                print("similarity conditions passed for NetEase: \(trueCount) is less than 2, therefore skipping this NetEase candidate.")
-                continue
+                let lyrics = lyricLines(from: neteaseLyrics)
+                if neteaseLyrics.pureMusic == true || lyrics.isInstrumentalPlaceholder {
+                    return NetworkFetchReturn(lyrics: [], colorData: nil, isInstrumental: true)
+                }
+                // NetEase incorrectly advertises lyrics for EVERY song when it only has the name, artist, composer at 0.0 *sigh*
+                if lyrics.isEmpty || lyrics.last?.startTimeMS == 0.0 {
+                    continue
+                }
+                return NetworkFetchReturn(lyrics: lyrics, colorData: nil)
             }
-
-            guard let neteaseLyrics = try? await fetchLyrics(trackID: rawNeteaseResult.id) else {
-                continue
-            }
-
-            let lyrics = lyricLines(from: neteaseLyrics)
-            // NetEase incorrectly advertises lyrics for EVERY song when it only has the name, artist, composer at 0.0 *sigh*
-            if lyrics.isEmpty || lyrics.last?.startTimeMS == 0.0 {
-                continue
-            }
-            return NetworkFetchReturn(lyrics: lyrics, colorData: nil)
         }
         return NetworkFetchReturn(lyrics: [], colorData: nil)
     }

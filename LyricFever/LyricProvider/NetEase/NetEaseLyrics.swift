@@ -12,6 +12,8 @@ struct NetEaseLyrics: Decodable {
     let tlyric: Lyric?
     let lyricUser: User?
     let yrc: Lyric?
+    /// Set for instrumental songs
+    let pureMusic: Bool?
     /*
     let sgc: Bool
     let sfy: Bool
