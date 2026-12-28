@@ -35,9 +35,9 @@ struct KaraokeView: View {
     @AppStorage("fixedKaraokeColorHex") var fixedKaraokeColorHex: String = "#2D3CCC"
     
     func currentWords(for currentlyPlayingLyricsIndex: Int) -> String {
-        if !viewmodel.romanizedLyrics.isEmpty {
+        if viewmodel.romanizedLyrics.indices.contains(currentlyPlayingLyricsIndex) {
             return viewmodel.romanizedLyrics[currentlyPlayingLyricsIndex]
-        } else if !viewmodel.chineseConversionLyrics.isEmpty {
+        } else if viewmodel.chineseConversionLyrics.indices.contains(currentlyPlayingLyricsIndex) {
             return viewmodel.chineseConversionLyrics[currentlyPlayingLyricsIndex]
         } else {
             return viewmodel.currentlyPlayingLyrics[currentlyPlayingLyricsIndex].words
@@ -61,8 +61,8 @@ struct KaraokeView: View {
     
     @ViewBuilder
     func lyricsView() -> some View {
-        if let currentlyPlayingLyricsIndex = viewmodel.currentlyPlayingLyricsIndex {
-            if viewmodel.translationExists {
+        if let currentlyPlayingLyricsIndex = viewmodel.currentlyPlayingLyricsIndex, viewmodel.currentlyPlayingLyrics.indices.contains(currentlyPlayingLyricsIndex) {
+            if viewmodel.translatedLyric.indices.contains(currentlyPlayingLyricsIndex) {
                 if karaokeShowMultilingual, originalAndTranslationAreDifferent(for: currentlyPlayingLyricsIndex) {
                     multilingualView(currentlyPlayingLyricsIndex)
                 }
@@ -70,13 +70,7 @@ struct KaraokeView: View {
                     Text(verbatim: viewmodel.translatedLyric[currentlyPlayingLyricsIndex])
                 }
             } else {
-                if !viewmodel.romanizedLyrics.isEmpty {
-                    Text(verbatim: viewmodel.romanizedLyrics[currentlyPlayingLyricsIndex])
-                } else if !viewmodel.chineseConversionLyrics.isEmpty {
-                    Text(verbatim: viewmodel.chineseConversionLyrics[currentlyPlayingLyricsIndex])
-                } else {
-                    Text(verbatim: viewmodel.currentlyPlayingLyrics[currentlyPlayingLyricsIndex].words)
-                }
+                Text(verbatim: currentWords(for: currentlyPlayingLyricsIndex))
             }
         } else {
             Text("")

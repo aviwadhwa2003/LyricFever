@@ -359,6 +359,9 @@ struct MenubarWindowView: View {
                 return .loading
             } else if viewmodel.translationExists {
                 return .enabled
+            } else if viewmodel.isFetching {
+                // The lyrics are still being searched for, with their translation to follow
+                return .loading
             } else {
                 return .missing
             }

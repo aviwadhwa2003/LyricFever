@@ -17,17 +17,16 @@ struct MenubarLabelView: View {
         } else if viewmodel.userDefaultStorage.hasOnboarded {
             // Try to work through lyric logic if onboarded
             // NEW: Revert to song name if fullscreen / karaoke activated
-            if !viewmodel.fullscreen, !viewmodel.userDefaultStorage.karaoke, viewmodel.isPlaying, viewmodel.showLyrics, let currentlyPlayingLyricsIndex = viewmodel.currentlyPlayingLyricsIndex {
+            if !viewmodel.fullscreen, !viewmodel.userDefaultStorage.karaoke, viewmodel.isPlaying, viewmodel.showLyrics, let currentlyPlayingLyricsIndex = viewmodel.currentlyPlayingLyricsIndex, viewmodel.currentlyPlayingLyrics.indices.contains(currentlyPlayingLyricsIndex) {
                 // Attempt to display translations
-                // Implicit assumption: translatedLyric.count == currentlyPlayingLyrics.count
-                if viewmodel.translationExists {
+                if viewmodel.translatedLyric.indices.contains(currentlyPlayingLyricsIndex) {
                     // I don't localize, because I deliver the lyric verbatim
                     return viewmodel.translatedLyric[currentlyPlayingLyricsIndex]
                 } else {
                     // Attempt to display Romanization
-                    if !viewmodel.romanizedLyrics.isEmpty {
+                    if viewmodel.romanizedLyrics.indices.contains(currentlyPlayingLyricsIndex) {
                         return viewmodel.romanizedLyrics[currentlyPlayingLyricsIndex]
-                    } else if !viewmodel.chineseConversionLyrics.isEmpty {
+                    } else if viewmodel.chineseConversionLyrics.indices.contains(currentlyPlayingLyricsIndex) {
                         return viewmodel.chineseConversionLyrics[currentlyPlayingLyricsIndex]
                     } else {
                         return viewmodel.currentlyPlayingLyrics[currentlyPlayingLyricsIndex].words
