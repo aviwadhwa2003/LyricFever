@@ -136,6 +136,12 @@ class NetEaseLyricProvider: LyricProvider {
             }
 
             let lyrics = lyricLines(from: neteaseLyrics)
+            if neteaseLyrics.pureMusic == true || lyrics.isInstrumentalPlaceholder {
+                if isSameTitleAndArtist(trackName, currentlyPlayingArtist, as: neteaseName, by: neteaseArtistName) {
+                    return NetworkFetchReturn(lyrics: [], colorData: nil, isInstrumental: true)
+                }
+                continue
+            }
             // NetEase incorrectly advertises lyrics for EVERY song when it only has the name, artist, composer at 0.0 *sigh*
             if lyrics.isEmpty || lyrics.last?.startTimeMS == 0.0 {
                 continue
