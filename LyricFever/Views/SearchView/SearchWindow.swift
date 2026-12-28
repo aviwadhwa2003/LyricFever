@@ -228,7 +228,11 @@ struct SearchWindow: View {
         // A cancelled search must not hide the spinner of the one that replaced it.
         defer { if !Task.isCancelled { isFetching = false } }
         searchResults = []
-        session.query = SearchRanking.Query(trackName: trackName, artistName: artistName, albumName: viewmodel.currentAlbumName ?? "", durationMS: viewmodel.duration)
+        // The playing song's album and length say nothing about another song typed into the fields.
+        let isPlayingSong = trackName == viewmodel.currentlyPlayingName && artistName == viewmodel.currentlyPlayingArtist
+        session.query = SearchRanking.Query(trackName: trackName, artistName: artistName,
+                                            albumName: isPlayingSong ? viewmodel.currentAlbumName ?? "" : "",
+                                            durationMS: isPlayingSong ? viewmodel.duration : 0)
         session.hasSearched = true
         session.searchedTrackID = viewmodel.currentlyPlaying
         for lyricProvider in viewmodel.allNetworkLyricProvidersForSearch {
