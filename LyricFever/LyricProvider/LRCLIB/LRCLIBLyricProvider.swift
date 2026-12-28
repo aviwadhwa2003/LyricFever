@@ -20,7 +20,7 @@ class LRCLIBLyricProvider: LyricProvider {
         LRCLIBUserAgentSession = URLSession(configuration: LRCLIBUserAgentConfig)
     }
     
-    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {
+    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?, durationMS _: Int?) async throws -> NetworkFetchReturn {
         guard let currentlyPlayingArtist, let currentAlbumName else {
             print("artist or album missing")
             return NetworkFetchReturn(lyrics: [], colorData: nil)
