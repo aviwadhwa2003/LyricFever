@@ -220,6 +220,8 @@ import MediaRemoteAdapter
     var airplayDelay: Bool = false
     #endif
     var isFetchingTranslation = false
+    // Counts translation runs, so that one a newer run has replaced leaves everything alone
+    @ObservationIgnored private var translationRun = 0
     var translationExists: Bool { !translatedLyric.isEmpty}
     
     // CoreData container (for saved lyrics)
@@ -586,16 +588,25 @@ import MediaRemoteAdapter
     
     @MainActor
     func translationTask(_ session: TranslationSession) async {
+        translationRun += 1
+        let run = translationRun
         isFetchingTranslation = true
         let lyrics = currentlyPlayingLyrics
         let translationResponse = await TranslationService.translationTask(session, request: lyrics.map { TranslationSession.Request(lyric: $0) })
-        
+
+        // A newer run has taken over: the status, translation and config are now its to set
+        guard run == translationRun else { return }
+        // Drop the result if the lyrics were replaced while it was being translated
+        guard currentlyPlayingLyrics == lyrics else {
+            isFetchingTranslation = false
+            return
+        }
+
         switch translationResponse {
             case .success(let array):
                 print("Translation Service: isFetchingTranslation set to false due to success")
                 isFetchingTranslation = false
-                // Drop the result if the lyrics were replaced while it was being translated
-                if currentlyPlayingLyrics == lyrics, lyrics.count == array.count {
+                if lyrics.count == array.count {
                     translatedLyric = array.map {
                         $0.targetText
                     }
@@ -970,12 +981,16 @@ import MediaRemoteAdapter
         print("Fetch Called for trackID \(trackID), trackName \(trackName), checkCoreDataFirst: \(checkCoreDataFirst)")
         currentFetchTask?.cancel()
         // i don't set isFetching to true here to prevent "flashes" for CoreData fetches
+        let task = Task { try await self.fetchLyrics(for: trackID, trackName, checkCoreDataFirst: checkCoreDataFirst) }
+        currentFetchTask = task
         defer {
-            isFetching = false
+            // If a newer fetch has replaced this one, isFetching is that one's to turn off
+            if currentFetchTask == task {
+                isFetching = false
+            }
         }
-        currentFetchTask = Task { try await self.fetchLyrics(for: trackID, trackName, checkCoreDataFirst: checkCoreDataFirst) }
         do {
-            return try await currentFetchTask?.value
+            return try await task.value
         } catch {
             print("error \(error)")
             return nil
