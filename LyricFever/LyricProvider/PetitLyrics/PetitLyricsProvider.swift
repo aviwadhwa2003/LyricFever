@@ -53,8 +53,7 @@ class PetitLyricsProvider: LyricProvider {
         return NetworkFetchReturn(lyrics: match?.lyrics ?? [])
     }
 
-    /// The album is ignored: this provider is searched by title and artist only.
-    func search(trackName: String, artistName: String, albumName _: String) async throws -> [SongResult] {
+    func search(trackName: String, artistName: String) async throws -> [SongResult] {
         guard isEnabled else { return [] }
         return try await songs(trackName: trackName, artistName: artistName, maxCount: 5).map {
             SongResult(lyricType: "PetitLyrics", songName: $0.title, albumName: $0.album, artistName: $0.artist, lyrics: $0.lyrics)

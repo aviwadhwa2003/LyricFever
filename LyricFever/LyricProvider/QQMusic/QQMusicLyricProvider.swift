@@ -104,8 +104,8 @@ class QQMusicLyricProvider: LyricProvider {
         return NetworkFetchReturn(lyrics: [])
     }
 
-    func search(trackName: String, artistName: String, albumName: String) async throws -> [SongResult] {
-        let candidates = try await search(term: [trackName, artistName, albumName].filter { !$0.isEmpty }.joined(separator: " "))
+    func search(trackName: String, artistName: String) async throws -> [SongResult] {
+        let candidates = try await search(term: "\(trackName) \(artistName)")
         var results: [SongResult] = []
         for item in candidates.prefix(5) {
             guard let musicID = Int(item.id) else { continue }

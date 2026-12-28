@@ -15,7 +15,6 @@ import SwiftUI
 final class SearchSession {
     var trackName = ""
     var artistName = ""
-    var albumName = ""
     var currentProvider = ""
     /// What the results were searched with, which the fields may since have been edited away from.
     var query = SearchRanking.Query()
@@ -45,7 +44,6 @@ struct SearchWindow: View {
 
     private var trackName: String { get { session.trackName } nonmutating set { session.trackName = newValue } }
     private var artistName: String { get { session.artistName } nonmutating set { session.artistName = newValue } }
-    private var albumName: String { get { session.albumName } nonmutating set { session.albumName = newValue } }
     private var currentProvider: String { get { session.currentProvider } nonmutating set { session.currentProvider = newValue } }
     private var searchResults: [SongResult] { get { session.searchResults } nonmutating set { session.searchResults = newValue } }
     private var isFetching: Bool { get { session.isFetching } nonmutating set { session.isFetching = newValue } }
@@ -60,13 +58,10 @@ struct SearchWindow: View {
         HStack {
             Text("Song Name:")
             TextField("", text: Bindable(session).trackName)
-                .padding(.trailing, 12)
+                .padding(.trailing, 30)
             Text("Artist Name:")
             TextField("", text: Bindable(session).artistName)
-                .padding(.trailing, 12)
-            Text("Album Name:")
-            TextField("", text: Bindable(session).albumName)
-                .padding(.trailing, 12)
+                .padding(.trailing, 30)
             Button {
                 startSearch()
             } label: {
@@ -233,7 +228,7 @@ struct SearchWindow: View {
         // A cancelled search must not hide the spinner of the one that replaced it.
         defer { if !Task.isCancelled { isFetching = false } }
         searchResults = []
-        session.query = SearchRanking.Query(trackName: trackName, artistName: artistName, albumName: albumName, durationMS: viewmodel.duration)
+        session.query = SearchRanking.Query(trackName: trackName, artistName: artistName, albumName: viewmodel.currentAlbumName ?? "", durationMS: viewmodel.duration)
         session.hasSearched = true
         session.searchedTrackID = viewmodel.currentlyPlaying
         for lyricProvider in viewmodel.allNetworkLyricProvidersForSearch {
@@ -241,7 +236,7 @@ struct SearchWindow: View {
             currentProvider = lyricProvider.providerName
             // One provider failing (e.g. timing out) must not stop the rest from being searched.
             do {
-                let results = try await lyricProvider.search(trackName: trackName, artistName: artistName, albumName: albumName)
+                let results = try await lyricProvider.search(trackName: trackName, artistName: artistName)
                 if Task.isCancelled { return }
                 searchResults.append(contentsOf: results)
             } catch {
@@ -280,7 +275,6 @@ struct SearchWindow: View {
                 lyricsAreApplied = false
                 trackName = viewmodel.currentlyPlayingName ?? ""
                 artistName = viewmodel.currentlyPlayingArtist ?? ""
-                albumName = viewmodel.currentAlbumName ?? ""
                 // start initial search, canceling any potential concurrent search task
                 searchTask?.cancel()
                 searchTask = Task { @MainActor in
@@ -315,11 +309,6 @@ struct SearchWindow: View {
             .onChange(of: viewmodel.currentlyPlayingArtist) { oldArtist, newArtist in
                 if let newArtist {
                     artistName = newArtist
-                }
-            }
-            .onChange(of: viewmodel.currentAlbumName) { oldAlbum, newAlbum in
-                if let newAlbum {
-                    albumName = newAlbum
                 }
             }
             .tint(viewmodel.currentBackground)

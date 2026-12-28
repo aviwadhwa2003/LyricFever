@@ -113,8 +113,8 @@ class KugouLyricProvider: LyricProvider {
         return NetworkFetchReturn(lyrics: lyrics)
     }
 
-    func search(trackName: String, artistName: String, albumName: String) async throws -> [SongResult] {
-        let result = try await search(term: [trackName, artistName, albumName].filter { !$0.isEmpty }.joined(separator: " "))
+    func search(trackName: String, artistName: String) async throws -> [SongResult] {
+        let result = try await search(term: "\(trackName) \(artistName)")
         var results: [SongResult] = []
         for info in result.data.info.prefix(5) {
             guard let candidatesResponse = try? await candidates(hash: info.hash, albumAudioID: info.albumAudioID),

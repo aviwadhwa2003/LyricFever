@@ -242,8 +242,8 @@ class SpotifyLyricProvider: LyricProvider {
         }
     }
     
-    func search(trackName: String, artistName: String, albumName: String) async throws -> [SongResult] {
-        let found = try await searchForTracks(artist: artistName, track: trackName, album: albumName)
+    func search(trackName: String, artistName: String) async throws -> [SongResult] {
+        let found = try await searchForTracks(artist: artistName, track: trackName)
         var results: [SongResult] = []
         // Each candidate costs a lyrics request, so only try the best few
         for candidate in found.prefix(3) {
@@ -257,8 +257,8 @@ class SpotifyLyricProvider: LyricProvider {
     }
     
     /// Spotify's search is forgiving, so keep every word and only drop punctuation and "feat"/"ft"
-    private func searchTerm(track: String, artist: String, album: String) -> String {
-        "\(track) \(album) \(artist)"
+    private func searchTerm(track: String, artist: String) -> String {
+        "\(track) \(artist)"
             .replacingOccurrences(of: #"['’]"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\b(feat|ft)\b"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"\p{P}+"#, with: " ", options: .regularExpression)
@@ -267,7 +267,7 @@ class SpotifyLyricProvider: LyricProvider {
     }
 
     @MainActor
-    func searchForTracks(artist: String, track: String, album: String = "") async throws -> [SpotifySearchTrack] {
+    func searchForTracks(artist: String, track: String) async throws -> [SpotifySearchTrack] {
         try await generateAccessToken()
         guard let url = URL(string: "https://api-partner.spotify.com/pathfinder/v2/query") else {
             return []
@@ -279,7 +279,7 @@ class SpotifyLyricProvider: LyricProvider {
         request.addValue("Bearer \(accessToken?.accessToken ?? "")", forHTTPHeaderField: "authorization")
         let body: [String: Any] = [
             "variables": [
-                "searchTerm": searchTerm(track: track, artist: artist, album: album),
+                "searchTerm": searchTerm(track: track, artist: artist),
                 "offset": 0,
                 "limit": 10,
                 "numberOfTopResults": 5,
