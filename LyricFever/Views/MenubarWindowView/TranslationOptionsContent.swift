@@ -17,8 +17,15 @@ struct TranslationOptionsContent: View {
         @Bindable var viewmodel = viewmodel
         Section("Translation Options") {
             if viewmodel.userDefaultStorage.translate {
-                Text(!viewmodel.translatedLyric.isEmpty ? "Translated Lyrics 😃" : "No Translation ☹️")
-                if viewmodel.translatedLyric.isEmpty {
+                // Waiting here whenever the translate button shows loading, so the two agree
+                if viewmodel.isFetching && !viewmodel.translationExists {
+                    Text("Searching for Lyrics...")
+                } else if viewmodel.isFetchingTranslation {
+                    Text("Translating...")
+                } else if viewmodel.translationExists {
+                    Text("Translated Lyrics 😃")
+                } else {
+                    Text("No Translation ☹️")
                     Button("Translation Help") {
                         openURL(URL(string: "https://aviwadhwa.com/TranslationHelp")!)
                     }
