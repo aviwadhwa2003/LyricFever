@@ -60,20 +60,20 @@ class SpicyLyricsProvider: LyricProvider {
 
     func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {
         guard !apiKey.isEmpty else {
-            return NetworkFetchReturn(lyrics: [], colorData: nil)
+            return NetworkFetchReturn(lyrics: [])
         }
         var id: String? = trackID
         // Anything that isn't a Spotify track id (e.g. a local file) has to be looked up by name.
         if trackID.range(of: "^[A-Za-z0-9]{22}$", options: .regularExpression) == nil {
             guard let currentlyPlayingArtist else {
-                return NetworkFetchReturn(lyrics: [], colorData: nil)
+                return NetworkFetchReturn(lyrics: [])
             }
             id = try await searchTracks(trackName: trackName, artistName: currentlyPlayingArtist).first { $0.tier == "exact" }?.id
         }
         guard let id else {
-            return NetworkFetchReturn(lyrics: [], colorData: nil)
+            return NetworkFetchReturn(lyrics: [])
         }
-        return NetworkFetchReturn(lyrics: try await lyrics(forTrackID: id), colorData: nil)
+        return NetworkFetchReturn(lyrics: try await lyrics(forTrackID: id))
     }
 
     func search(trackName: String, artistName: String) async throws -> [SongResult] {

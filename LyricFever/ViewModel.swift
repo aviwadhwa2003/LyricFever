@@ -32,11 +32,14 @@ import MediaRemoteAdapter
     var currentVolume: Int = 0
     var isStopped = false
     
-    var artworkImage: NSImage?
-    // The track `artworkImage` was fetched for when it came from a fallback (a local file's embedded
-    // cover or MusicBrainz) instead of the player. Colours are only derived from fallback artwork that
-    // matches the current track, so the previous track's artwork can't tint this one.
-    @ObservationIgnored var fallbackArtworkTrackID: String?
+    var artworkImage: NSImage? {
+        didSet {
+            #if os(macOS)
+            // The background colour follows whichever cover is on screen
+            currentBackground = artworkImage?.findSpotifyLikeBackgroundColor().map { Color(nsColor: $0) }
+            #endif
+        }
+    }
     var currentArtworkURL: URL?
 
     var duration: Int = 0
@@ -232,6 +235,8 @@ import MediaRemoteAdapter
     var airplayDelay: Bool = false
     #endif
     var isFetchingTranslation = false
+    // Counts translation runs, so that one a newer run has replaced leaves everything alone
+    @ObservationIgnored private var translationRun = 0
     var translationExists: Bool { !translatedLyric.isEmpty}
     var isTranslating: Bool { userDefaultStorage.translate && isFetchingTranslation }
     #if os(macOS)
@@ -409,7 +414,30 @@ import MediaRemoteAdapter
         Task {
             mustUpdateUrgent = await updaterService.urgentUpdateExists
         }
-        
+
+        // Registered before the early returns below, so they work even when the app launches before
+        // the player or before onboarding. Like the menubar buttons, they do nothing until onboarded.
+        KeyboardShortcuts.onKeyUp(for: .init("karaoke")) { [self] in
+            guard userDefaultStorage.hasOnboarded else { return }
+            userDefaultStorage.karaoke.toggle()
+        }
+        KeyboardShortcuts.onKeyUp(for: .init("lyrics")) { [self] in
+            guard userDefaultStorage.hasOnboarded else { return }
+            showLyrics.toggle()
+        }
+        KeyboardShortcuts.onKeyUp(for: .init("translate")) { [self] in
+            guard userDefaultStorage.hasOnboarded else { return }
+            userDefaultStorage.translate.toggle()
+        }
+        KeyboardShortcuts.onKeyUp(for: .init("romanize")) { [self] in
+            guard userDefaultStorage.hasOnboarded else { return }
+            userDefaultStorage.romanize.toggle()
+        }
+        KeyboardShortcuts.onKeyUp(for: .init("fullscreen")) { [self] in
+            guard userDefaultStorage.hasOnboarded else { return }
+            displayFullscreen.toggle()
+        }
+
         // onAppear()
         print("on appear running")
         if userDefaultStorage.latestUpdateWindowShown < 23 {
@@ -431,21 +459,6 @@ import MediaRemoteAdapter
         
         isPlaying = currentPlayerInstance.isPlaying
         userDefaultStorage.hasOnboarded = currentPlayerInstance.isAuthorized
-        KeyboardShortcuts.onKeyUp(for: .init("karaoke")) { [self] in
-            userDefaultStorage.karaoke.toggle()
-        }
-        KeyboardShortcuts.onKeyUp(for: .init("lyrics")) { [self] in
-            showLyrics.toggle()
-        }
-        KeyboardShortcuts.onKeyUp(for: .init("translate")) { [self] in
-            userDefaultStorage.translate.toggle()
-        }
-        KeyboardShortcuts.onKeyUp(for: .init("romanize")) { [self] in
-            userDefaultStorage.romanize.toggle()
-        }
-        KeyboardShortcuts.onKeyUp(for: .init("fullscreen")) { [self] in
-            displayFullscreen.toggle()
-        }
         guard userDefaultStorage.hasOnboarded else {
             return
         }
@@ -456,13 +469,13 @@ import MediaRemoteAdapter
     func fetchAllNetworkLyrics() async -> NetworkFetchReturn {
         networkFetchErrors = []
         guard let currentlyPlaying, let currentlyPlayingName else {
-            return NetworkFetchReturn(lyrics: [], colorData: nil)
+            return NetworkFetchReturn(lyrics: [])
         }
         for networkLyricProvider in allNetworkLyricProviders {
             // The fetch can be cancelled mid-search (e.g. the song or album was just marked instrumental)
             if Task.isCancelled {
                 print("FetchAllNetworkLyrics: cancelled, stopping before \(networkLyricProvider.providerName)")
-                return NetworkFetchReturn(lyrics: [], colorData: nil)
+                return NetworkFetchReturn(lyrics: [])
             }
             do {
                 print("FetchAllNetworkLyrics: fetching from \(networkLyricProvider.providerName)")
@@ -471,7 +484,7 @@ import MediaRemoteAdapter
                 // Don't save lyrics for a search that was cancelled while the provider was answering
                 if Task.isCancelled {
                     print("FetchAllNetworkLyrics: cancelled, discarding the result from \(networkLyricProvider.providerName)")
-                    return NetworkFetchReturn(lyrics: [], colorData: nil)
+                    return NetworkFetchReturn(lyrics: [])
                 }
                 if !lyrics.lyrics.isEmpty {
                     amplitude.track(eventType: "\(networkLyricProvider.providerName) Fetch")
@@ -480,30 +493,24 @@ import MediaRemoteAdapter
                     let _ = SongObject(from: lyrics.lyrics, with: coreDataContainer.viewContext, trackID: currentlyPlaying, trackName: currentlyPlayingName)
                     saveCoreData()
                     return lyrics
-                } else if networkLyricProvider is SpotifyLyricProvider {
-                    print("FetchAllNetworkLyrics: no lyrics from \(networkLyricProvider.providerName)")
-                    handleSpotifyNoLyricsFallback()
                 } else {
                     print("FetchAllNetworkLyrics: no lyrics from \(networkLyricProvider.providerName)")
                 }
             } catch SpotifyLyricError.isLocalFile {
                 // Local files (added from the user's own disk, not Spotify's catalog) can
-                // never have Spotify-hosted lyrics or color. That's expected, not an error, so
-                // it doesn't go in networkFetchErrors. But color still needs the same
-                // fallback the "valid response, no lyrics" branch above gets, since otherwise
-                // this throw would skip it entirely and local files would never get a color.
-                print("FetchAllNetworkLyrics: \(networkLyricProvider.providerName) track is a local file; running no-lyrics color/artwork fallback")
-                handleSpotifyNoLyricsFallback()
+                // never have Spotify-hosted lyrics. That's expected, not an error, so
+                // it doesn't go in networkFetchErrors.
+                print("FetchAllNetworkLyrics: \(networkLyricProvider.providerName) skipped for a local file")
             } catch {
                 // A cancelled request throws too; that's not a provider failure worth listing
                 if Task.isCancelled {
-                    return NetworkFetchReturn(lyrics: [], colorData: nil)
+                    return NetworkFetchReturn(lyrics: [])
                 }
                 print("Caught exception on \(networkLyricProvider.providerName): \(error)")
                 networkFetchErrors.append("\(networkLyricProvider.providerName): \(error.localizedDescription)")
             }
         }
-        return NetworkFetchReturn(lyrics: [], colorData: nil)
+        return NetworkFetchReturn(lyrics: [])
     }
     
     #if os(macOS)
@@ -521,12 +528,8 @@ import MediaRemoteAdapter
             print("Refresh Lyrics: Failed to run network fetch")
             return
         }
-        if finalLyrics.isEmpty {
-            currentlyPlayingLyricsIndex = nil
-        }
         setNewLyricsColorTranslationRomanizationAndStartUpdater(with: finalLyrics)
 //        currentlyPlayingLyrics = finalLyrics
-//        setBackgroundColor()
 //        romanizeDidChange()
 //        reloadTranslationConfigIfTranslating()
 //        lyricsIsEmptyPostLoad = currentlyPlayingLyrics.isEmpty
@@ -534,43 +537,6 @@ import MediaRemoteAdapter
 //        if isPlaying, !currentlyPlayingLyrics.isEmpty, showLyrics, userDefaultStorage.hasOnboarded {
 //            startLyricUpdater()
 //        }
-        // we call this in self.fetch
-//        callColorDataServiceOnLyricColorOrArtwork(colorData: finalLyrics.colorData)
-    }
-    
-    private var fallbackArtworkForCurrentTrack: NSImage? {
-        // MediaRemote supplies Apple Music's cover. Used when the lyric provider has no colour of its own
-        if currentPlayer == .appleMusic {
-            return artworkImage
-        }
-        guard let artworkImage, let fallbackArtworkTrackID, fallbackArtworkTrackID == currentlyPlaying else {
-            return nil
-        }
-        return artworkImage
-    }
-
-    /// For tracks whose lyrics came without a colour (non-Spotify providers, local files), derive one from
-    /// the fallback artwork. Called when that artwork arrives, which can be after the lyrics did.
-    func applyFallbackArtworkColorIfMissing() {
-        guard let currentlyPlaying,
-              ColorDataService.storedColor(for: currentlyPlaying) == nil,
-              let colorInt = fallbackArtworkForCurrentTrack?.findWhiteTextLegibleMostSaturatedDominantColor() else {
-            return
-        }
-        ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: colorInt)
-        currentBackground = intToRGB(colorInt)
-        print("ViewModel: colour \(colorInt) generated from fallback artwork for track \(currentlyPlaying)")
-    }
-
-    func callColorDataServiceOnLyricColorOrArtwork(colorData: Int32?) {
-        if let currentlyPlaying, let backgroundColor = colorData {
-            ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
-            print("ViewModel Refresh Lyrics: New color \(backgroundColor) saved for track \(currentlyPlaying)")
-        } else if let currentlyPlaying, let backgroundColor = fallbackArtworkForCurrentTrack?.findWhiteTextLegibleMostSaturatedDominantColor() {
-            // The lyric provider had no colour (only Spotify supplies one): use the artwork's
-            ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: backgroundColor)
-            print("ViewModel Refresh Lyrics: New color \(backgroundColor) from fallback artwork saved for track \(currentlyPlaying)")
-        }
     }
     
     // Run only on first 2.1 run. Strips whitespace from saved lyrics, and extends final timestamp to prevent karaoke mode racecondition (as well as song on loop race condition)
@@ -642,14 +608,25 @@ import MediaRemoteAdapter
     
     @MainActor
     func translationTask(_ session: TranslationSession) async {
+        translationRun += 1
+        let run = translationRun
         isFetchingTranslation = true
-        let translationResponse = await TranslationService.translationTask(session, request: currentlyPlayingLyrics.map { TranslationSession.Request(lyric: $0) })
-        
+        let lyrics = currentlyPlayingLyrics
+        let translationResponse = await TranslationService.translationTask(session, request: lyrics.map { TranslationSession.Request(lyric: $0) })
+
+        // A newer run has taken over: the status, translation and config are now its to set
+        guard run == translationRun else { return }
+        // Drop the result if the lyrics were replaced while it was being translated
+        guard currentlyPlayingLyrics == lyrics else {
+            isFetchingTranslation = false
+            return
+        }
+
         switch translationResponse {
             case .success(let array):
                 print("Translation Service: isFetchingTranslation set to false due to success")
                 isFetchingTranslation = false
-                if currentlyPlayingLyrics.count == array.count {
+                if lyrics.count == array.count {
                     translatedLyric = array.map {
                         $0.targetText
                     }
@@ -714,20 +691,7 @@ import MediaRemoteAdapter
         if let chinesePreference = ChineseConversion(rawValue: userDefaultStorage.chinesePreference), chinesePreference != .none {
             print("Generating Chinese conversion for song \(String(describing: currentlyPlaying)) to chinese style \(chinesePreference.description)")
             //TODO: check if Task was cancelled
-            let chineseConversionLyrics: [String] = currentlyPlayingLyrics.compactMap({
-                switch chinesePreference {
-                    case .none:
-                        return nil
-                    case .simplified:
-                        return RomanizerService.generateMainlandTransliteration($0)
-                    case .traditionalNeutral:
-                        return RomanizerService.generateTraditionalNeutralTransliteration($0)
-                    case .traditionalTaiwan:
-                        return RomanizerService.generateTaiwanTransliteration($0)
-                    case .traditionalHK:
-                        return RomanizerService.generateHongKongTransliteration($0)
-                }
-            })
+            let chineseConversionLyrics = RomanizerService.generateChineseConversion(currentlyPlayingLyrics, to: chinesePreference)
             //TODO: check if Task was cancelled
             if !Task.isCancelled {
                 self.chineseConversionLyrics = chineseConversionLyrics
@@ -848,7 +812,6 @@ import MediaRemoteAdapter
         if let lyrics = await fetch(for: currentlyPlaying, currentlyPlayingName) {
             setNewLyricsColorTranslationRomanizationAndStartUpdater(with: lyrics)
 //            currentlyPlayingLyrics = lyrics
-//            setBackgroundColor()
 //            romanizeDidChange()
 //            reloadTranslationConfigIfTranslating()
 //            lyricsIsEmptyPostLoad = lyrics.isEmpty
@@ -953,6 +916,8 @@ import MediaRemoteAdapter
             print("next time: \(nextTimestamp)")
             print("the difference is \(diff)")
             try await Task.sleep(nanoseconds: UInt64(1000000*diff))
+            // The sleep can finish just before this updater is cancelled for new lyrics
+            try Task.checkCancellation()
             print("lyrics exist: \(!currentlyPlayingLyrics.isEmpty)")
             print("last index: \(lastIndex)")
             print("currently playing lryics index: \(currentlyPlayingLyricsIndex)")
@@ -1039,7 +1004,7 @@ import MediaRemoteAdapter
         let task = Task { try await self.fetchLyrics(for: trackID, trackName, checkCoreDataFirst: checkCoreDataFirst) }
         currentFetchTask = task
         defer {
-            // A cancelled fetch leaves the state to the one that replaced it
+            // If a newer fetch has replaced this one, the state is that one's to finish
             if currentFetchTask == task {
                 lyricLoad = .finished
             }
@@ -1051,50 +1016,6 @@ import MediaRemoteAdapter
             return nil
         }
     }
-
-    #if os(macOS)
-    func intToRGB(_ value: Int32) -> Color {//(red: Int, green: Int, blue: Int) {
-        // Convert negative numbers to an unsigned 32-bit representation
-        let unsignedValue = UInt32(bitPattern: value)
-        
-        // Extract RGB components
-        let red = Double((unsignedValue >> 16) & 0xFF)
-        let green = Double((unsignedValue >> 8) & 0xFF)
-        let blue = Double(unsignedValue & 0xFF)
-        return Color(red: red/255, green: green/255, blue: blue/255) //(red, green, blue)
-    }
-    
-    func setBackgroundColor() {
-        guard let currentlyPlaying else {
-            return
-        }
-        let fetchRequest: NSFetchRequest<IDToColor> = IDToColor.fetchRequest()
-        fetchRequest.predicate = NSPredicate(format: "id == %@", currentlyPlaying) // Replace trackID with the desired value
-
-        do {
-            let results = try coreDataContainer.viewContext.fetch(fetchRequest)
-            if let idToColor = results.first {
-                self.currentBackground = intToRGB(idToColor.songColor)
-            } else {
-                self.currentBackground = nil
-            }
-        } catch {
-            print("Error fetching SongObject:", error)
-        }
-    }
-    
-    func handleSpotifyNoLyricsFallback() {
-        // We know Spotify won’t give us a color for this track
-        guard let currentlyPlaying else { return }
-        
-        guard let colorInt = (fallbackArtworkForCurrentTrack ?? artworkImage)?.findWhiteTextLegibleMostSaturatedDominantColor() else {
-            return
-        }
-        
-        ColorDataService.saveColorToCoreData(trackID: currentlyPlaying, songColor: colorInt)
-        currentBackground = intToRGB(colorInt)
-    }
-    #endif
     
     func fetchLyrics(for trackID: String, _ trackName: String, checkCoreDataFirst: Bool) async throws -> [LyricLine] {
         let initiatingTrackID = trackID
@@ -1132,14 +1053,6 @@ import MediaRemoteAdapter
                 return []
             }
             networkLyrics = networkLyrics.processed(withSongName: trackName, duration: duration)
-            
-            // verify non-stale trackID
-            if initiatingTrackID == self.currentlyPlaying {
-                callColorDataServiceOnLyricColorOrArtwork(colorData: networkLyrics.colorData)
-            } else {
-                print("FetchLyrics: Skipping color save due to stale track (initiated: \(initiatingTrackID), current: \(self.currentlyPlaying ?? "nil")).")
-                throw FetchError.staleTrack
-            }
             return networkLyrics.lyrics
         }
     }
@@ -1179,6 +1092,12 @@ import MediaRemoteAdapter
         lyricLoad = .finished
     }
 
+    // Stop any lyric search that's still running, so it can't save or display over what the user just chose
+    func cancelLyricFetch() {
+        currentFetchTask?.cancel()
+        lyricLoad = .finished
+    }
+
     // MARK: Instrumental tracks
 
     // An instrumental song is saved the way a deleted one is (a saved song with no lyric lines), so
@@ -1186,9 +1105,7 @@ import MediaRemoteAdapter
     // the saved song when none exists yet (e.g. lyrics were never found).
     func markCurrentSongInstrumental() {
         guard let trackID = currentlyPlaying, let trackName = currentlyPlayingName else { return }
-        // Stop any lyric search that's still running for this song, right now
-        currentFetchTask?.cancel()
-        lyricLoad = .finished
+        cancelLyricFetch()
         do {
             let fetchRequest: NSFetchRequest<SongObject> = SongObject.fetchRequest()
             fetchRequest.predicate = NSPredicate(format: "id == %@", trackID)
@@ -1297,8 +1214,9 @@ import MediaRemoteAdapter
     
     #if os(macOS)
     func setNewLyricsColorTranslationRomanizationAndStartUpdater(with newLyrics: [LyricLine]) {
+        // The index, translation and romanization all belong to the lyrics being replaced
+        clearDisplayedLyrics()
         currentlyPlayingLyrics = newLyrics
-        setBackgroundColor()
         fetchTranslationSourceLanguage()
         let _ = reloadTranslationConfigIfTranslating()
 //        romanizeDidChange()
@@ -1318,8 +1236,12 @@ import MediaRemoteAdapter
         }
         let duration = self.duration
         let localLyrics = try await localFileUploadProvider.localFetch(for: currentlyPlaying, currentlyPlayingName)
-        let cleanLyrics = NetworkFetchReturn(lyrics: localLyrics, colorData: nil).processed(withSongName: currentlyPlayingName, duration: duration).lyrics
+        let cleanLyrics = NetworkFetchReturn(lyrics: localLyrics).processed(withSongName: currentlyPlayingName, duration: duration).lyrics
         if self.currentlyPlaying == currentlyPlaying {
+            // A cancelled or unreadable file gives no lines, and that shouldn't stop the search
+            if !cleanLyrics.isEmpty {
+                cancelLyricFetch()
+            }
             setNewLyricsColorTranslationRomanizationAndStartUpdater(with: cleanLyrics)
         }
         
