@@ -192,7 +192,6 @@ import MediaRemoteAdapter
             }
         }
     }
-    var currentlyPlayingAppleMusicPersistentID: String? = nil
     #endif
     
     var currentlyPlayingName: String?
@@ -235,12 +234,11 @@ import MediaRemoteAdapter
     
     var isHearted = false
     
-    // Async Tasks (Lyrics fetch, Apple Music -> Spotify ID fetch, Lyrics Updater)
+    // Async Tasks (Lyrics fetch, Lyrics Updater)
     private var currentFetchTask: Task<[LyricLine], Error>?
     private var currentLyricsUpdaterTask: Task<Void,Error>?
     private var currentLyricsDriftFix: Task<Void,Error>?
     var isFetching = false
-    private var currentAppleMusicFetchTask: Task<Void,Error>?
     
     // Songs are translated to user locale
     let systemLocale: Locale
@@ -464,8 +462,7 @@ import MediaRemoteAdapter
     func refreshLyrics() async throws {
         // todo: romanize
         if currentPlayer == .appleMusic {
-            print("Refresh Lyrics: Calling Apple Music Network fetch")
-            try await appleMusicNetworkFetch()
+            forgetSavedSpotifyMatch()
         }
         guard let currentlyPlaying, let currentlyPlayingName, let currentDuration = currentPlayerInstance.durationAsTimeInterval else {
             return
@@ -695,7 +692,7 @@ import MediaRemoteAdapter
                 self.duration = duration
             }
             print("REOPEN: currentlyPlayingName is \(currentlyPlayingName)")
-            currentlyPlayingAppleMusicPersistentID = appleMusicPlayer.persistentID
+            currentlyPlaying = appleMusicSongID(artist: currentlyPlayingArtist, name: currentlyPlayingName, album: currentAlbumName)
         }
     }
     
@@ -759,7 +756,6 @@ import MediaRemoteAdapter
         switch currentPlayer {
             case .appleMusic:
                 if let currentTrackName = appleMusicPlayer.trackName, let currentArtistName = appleMusicPlayer.artistName, let duration = appleMusicPlayer.duration, let currentAlbumName = appleMusicPlayer.albumName {
-                    // Don't set currentlyPlaying here: the persistentID change triggers the appleMusicFetch which will set spotify's currentlyPlaying
                     if currentTrackName == "" {
                         currentlyPlayingName = nil
                         currentlyPlayingArtist = nil
@@ -769,9 +765,8 @@ import MediaRemoteAdapter
                         currentlyPlayingArtist = currentArtistName
                         self.duration = duration
                         self.currentAlbumName = currentAlbumName
+                        currentlyPlaying = appleMusicSongID(artist: currentArtistName, name: currentTrackName, album: currentAlbumName)
                     }
-                    print("ON APPEAR HAS UPDATED APPLE MUSIC SONG ID")
-                    currentlyPlayingAppleMusicPersistentID = appleMusicPlayer.persistentID
                 }
             case .spotify:
                 if let currentTrack = spotifyPlayer.trackID, let currentTrackName = spotifyPlayer.trackName, let currentArtistName =  spotifyPlayer.artistName, currentTrack != "", currentTrackName != "", let duration = spotifyPlayer.duration, let currentAlbumName = spotifyPlayer.albumName {
@@ -815,9 +810,6 @@ import MediaRemoteAdapter
                 }
                 // we've reached the end of the song, we're past the last lyric
                 //TODO: remove these
-                #if os(macOS)
-                currentlyPlayingAppleMusicPersistentID = nil
-                #endif
                 currentlyPlaying = nil
                 return nil
             }
@@ -1195,9 +1187,6 @@ import MediaRemoteAdapter
             currentlyPlaying = nil
             currentlyPlayingName = nil
             currentlyPlayingArtist = nil
-            #if os(macOS)
-            currentlyPlayingAppleMusicPersistentID = nil
-            #endif
             return
         }
         print("Application just started (finished onboarding). lets check whats playing")
@@ -1212,105 +1201,40 @@ import MediaRemoteAdapter
 #if os(macOS)
 // Apple Music Code
 extension ViewModel {
-    // Similar structure to my other Async functions. Only 1 appleMusic) can run at any given moment
-    func appleMusicStarter() async {
-        print("apple music test called again, cancelling previous")
-        currentAppleMusicFetchTask?.cancel()
-        let newFetchTask = Task {
-            try await self.appleMusicFetch()
+    // Apple Music songs are saved under their names: Music's persistent ID changes between launches for
+    // songs that aren't in the library
+    func appleMusicSongID(artist: String?, name: String, album: String?) -> String {
+        // Songs that earlier versions matched to Spotify keep that ID, so what's saved under it isn't lost
+        if let spotifyID = savedSpotifyMatch()?.spotifyID {
+            return spotifyID
         }
-        currentAppleMusicFetchTask = newFetchTask
-        do {
-            return try await newFetchTask.value
-        } catch {
-            print("error \(error)")
-            return
-        }
+        let id = "\(artist ?? "")|\(name)|\(album ?? "")"
+        // 22 characters would pass for a Spotify ID
+        return id.count == 22 ? id + "_" : id
     }
     
-    func appleMusicFetch() async throws {
-        // check coredata for apple music persistent id -> spotify id mapping
-        if let coreDataSpotifyID = fetchSpotifyIDFromPersistentIDCoreData() {
-            if !Task.isCancelled {
-                print("Apple Music CoreData Fetch: setting currentlyPlaying to \(coreDataSpotifyID)")
-                self.currentlyPlaying = coreDataSpotifyID
-                return
-            }
-        }
-        print("Apple Music Fetch: No CoreData val. Fetching from network")
-        try await appleMusicNetworkFetch()
-    }
-    
-    func appleMusicNetworkFetch() async throws {
-        isFetching = true
-//        do {
-//            print("Apple Music Network Fetch: 3 second sleep")
-//            try await Task.sleep(for: .seconds(3))
-//        } catch {
-//            print("Apple Music Network Fetch cancelled during the 3 seconds of sleep")
-//        }
-        print("Apple Music Network Fetch: isFetching set to true")
-        // coredata didn't get us anything
-//        try await spotifyLyricProvider.generateAccessToken()
-        
-        // Task cancelled means we're working with old song data, so dont update Spotify ID with old song's ID
-        
-        // search for equivalent spotify song
-        if let spotifyTrack = try await matchingSpotifyTrack() {
-            try Task.checkCancellation()
-            self.currentlyPlaying = spotifyTrack.id
-        } else {
-            if let alternativeID = appleMusicPlayer.alternativeID, alternativeID != "" {
-                try Task.checkCancellation()
-                self.currentlyPlaying = alternativeID
-            } else {
-                lyricsIsEmptyPostLoad = true
-            }
-        }
-        
-        
-        if let currentlyPlayingAppleMusicPersistentID, let currentlyPlaying {
-            print("Apple Music Network Fetch: Saving persistent id \(currentlyPlayingAppleMusicPersistentID) and spotify ID \(currentlyPlaying)")
-            // save the mapping into coredata persistentIDToSpotify
-            let newPersistentIDToSpotifyIDMapping = PersistentIDToSpotify(context: coreDataContainer.viewContext)
-            newPersistentIDToSpotifyIDMapping.persistentID = currentlyPlayingAppleMusicPersistentID
-            newPersistentIDToSpotifyIDMapping.spotifyID = currentlyPlaying
-            saveCoreData()
-        }
-    }
-    
-    func fetchSpotifyIDFromPersistentIDCoreData() -> String? {
-        let fetchRequest: NSFetchRequest<PersistentIDToSpotify> = PersistentIDToSpotify.fetchRequest()
-        guard let currentlyPlayingAppleMusicPersistentID else {
-            print("No persistent ID available. it's nil! should have never happened")
+    private func savedSpotifyMatch() -> PersistentIDToSpotify? {
+        guard let persistentID = appleMusicPlayer.persistentID else {
             return nil
         }
-        fetchRequest.predicate = NSPredicate(format: "persistentID == %@", currentlyPlayingAppleMusicPersistentID) // Replace persistentID with the desired value
-
+        let fetchRequest: NSFetchRequest<PersistentIDToSpotify> = PersistentIDToSpotify.fetchRequest()
+        fetchRequest.predicate = NSPredicate(format: "persistentID == %@", persistentID)
         do {
-            let results = try coreDataContainer.viewContext.fetch(fetchRequest)
-            if let persistentIDToSpotify = results.first {
-                // Found the persistentIDToSpotify object with the matching persistentID
-                print("Apple Music CoreData Fetch: Found SpotifyID \(persistentIDToSpotify.spotifyID) for \(persistentIDToSpotify.persistentID)")
-                return persistentIDToSpotify.spotifyID
-            } else {
-                // No SongObject found with the given trackID
-                print("No spotifyID found with the provided persistentID. \(currentlyPlayingAppleMusicPersistentID)")
-            }
+            return try coreDataContainer.viewContext.fetch(fetchRequest).first
         } catch {
             print("Error fetching persistentIDToSpotify:", error)
-        }
-        return nil
-    }
-    
-    private func matchingSpotifyTrack() async throws -> SpotifySearchTrack? {
-        // Manually search song name, artist name
-        guard let currentlyPlayingArtist, let currentlyPlayingName else {
-            print("\(#function) currentlyPlayingName or currentlyPlayingArtist missing")
             return nil
         }
-        let found = try await spotifyLyricProvider.searchForTracks(artist: currentlyPlayingArtist, track: currentlyPlayingName)
-        return found.firstMatch(durationMS: appleMusicPlayer.duration)
+    }
+    
+    // Refresh drops an old match, which may be the wrong song
+    private func forgetSavedSpotifyMatch() {
+        guard let match = savedSpotifyMatch(), let currentlyPlayingName else {
+            return
+        }
+        coreDataContainer.viewContext.delete(match)
+        saveCoreData()
+        currentlyPlaying = appleMusicSongID(artist: currentlyPlayingArtist, name: currentlyPlayingName, album: currentAlbumName)
     }
 }
 #endif

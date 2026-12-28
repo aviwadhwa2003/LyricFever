@@ -173,6 +173,17 @@ class SpotifyLyricProvider: LyricProvider {
     @MainActor
     func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String? = nil, currentAlbumName: String? = nil ) async throws -> NetworkFetchReturn {
 //        try? await Task.sleep(for: .seconds(2))
+        var trackID = trackID
+        #if os(macOS)
+        // Apple Music songs have no Spotify ID, so find the same song on Spotify
+        if trackID.count != 22, ViewModel.shared.currentPlayer == .appleMusic, let currentlyPlayingArtist {
+            let found = try await searchForTracks(artist: currentlyPlayingArtist, track: trackName)
+            guard let match = found.firstMatch(durationMS: ViewModel.shared.currentDuration) else {
+                return NetworkFetchReturn(lyrics: [])
+            }
+            trackID = match.id
+        }
+        #endif
         // Local file giveaway
         if trackID.count != 22 {
             throw SpotifyLyricError.isLocalFile
@@ -203,14 +214,15 @@ class SpotifyLyricProvider: LyricProvider {
     }
     
     
-    func tracks(fromSearchJSON data: Data) -> [SpotifySearchTrack] {
+    func tracks(fromSearchJSON data: Data) throws -> [SpotifySearchTrack] {
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let dataDict = json["data"] as? [String: Any],
               let searchV2 = dataDict["searchV2"] as? [String: Any],
               let tracksV2 = searchV2["tracksV2"] as? [String: Any],
               let items = tracksV2["items"] as? [[String: Any]] else {
             print("Spotify Search: unexpected response \(String(decoding: data.prefix(300), as: UTF8.self))")
-            return []
+            // An expired cookie or token answers like this; it mustn't pass for "no results"
+            throw URLError(.badServerResponse)
         }
         return items.compactMap { entry in
             guard let item = entry["item"] as? [String: Any],
@@ -288,6 +300,6 @@ class SpotifyLyricProvider: LyricProvider {
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [])
         try Task.checkCancellation()
         let searchData = try await fakeSpotifyUserAgentSession.data(for: request)
-        return tracks(fromSearchJSON: searchData.0)
+        return try tracks(fromSearchJSON: searchData.0)
     }
 }
