@@ -14,10 +14,6 @@ class AppleMusicPlayer: Player {
     var persistentID: String? {
         appleMusicScript?.currentTrack?.persistentID
     }
-    var alternativeID: String? {
-        let baseID = (appleMusicScript?.currentTrack?.artist ?? "") + (appleMusicScript?.currentTrack?.name ?? "")
-        return baseID.count == 22 ? baseID + "_" : baseID
-    }
     
     var albumName: String? {
         appleMusicScript?.currentTrack?.album
