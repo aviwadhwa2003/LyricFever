@@ -195,12 +195,6 @@ struct LyricFever: App {
                     viewmodel.stopLyricUpdater()
                 }
             }
-            .task(id: viewmodel.currentlyPlayingAppleMusicPersistentID) {
-                if viewmodel.currentlyPlayingAppleMusicPersistentID != nil {
-                    print("Apple Music: calling Starter on new persistent ID")
-                    await viewmodel.appleMusicStarter()
-                }
-            }
             .onChange(of: viewmodel.currentlyPlaying) {
                 print("song change")
                 Task {
