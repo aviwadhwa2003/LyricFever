@@ -110,6 +110,10 @@ class KugouLyricProvider: LyricProvider {
             return NetworkFetchReturn(lyrics: [], colorData: nil)
         }
         let lyrics = try await downloadLyrics(candidate: candidate)
+        if lyrics.isInstrumentalPlaceholder {
+            let isSameSong = isSameTitleAndArtist(trackName, currentlyPlayingArtist, as: candidate.song, by: candidate.singer)
+            return NetworkFetchReturn(lyrics: [], colorData: nil, isInstrumental: isSameSong)
+        }
         return NetworkFetchReturn(lyrics: lyrics, colorData: nil)
     }
 
