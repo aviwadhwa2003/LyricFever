@@ -669,20 +669,7 @@ import MediaRemoteAdapter
         if let chinesePreference = ChineseConversion(rawValue: userDefaultStorage.chinesePreference), chinesePreference != .none {
             print("Generating Chinese conversion for song \(String(describing: currentlyPlaying)) to chinese style \(chinesePreference.description)")
             //TODO: check if Task was cancelled
-            let chineseConversionLyrics: [String] = currentlyPlayingLyrics.compactMap({
-                switch chinesePreference {
-                    case .none:
-                        return nil
-                    case .simplified:
-                        return RomanizerService.generateMainlandTransliteration($0)
-                    case .traditionalNeutral:
-                        return RomanizerService.generateTraditionalNeutralTransliteration($0)
-                    case .traditionalTaiwan:
-                        return RomanizerService.generateTaiwanTransliteration($0)
-                    case .traditionalHK:
-                        return RomanizerService.generateHongKongTransliteration($0)
-                }
-            })
+            let chineseConversionLyrics = RomanizerService.generateChineseConversion(currentlyPlayingLyrics, to: chinesePreference)
             //TODO: check if Task was cancelled
             if !Task.isCancelled {
                 self.chineseConversionLyrics = chineseConversionLyrics
