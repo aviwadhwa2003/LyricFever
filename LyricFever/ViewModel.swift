@@ -1104,6 +1104,12 @@ import MediaRemoteAdapter
         lyricsIsEmptyPostLoad = true
     }
 
+    // Stop any lyric search that's still running, so it can't save or display over what the user just chose
+    func cancelLyricFetch() {
+        currentFetchTask?.cancel()
+        isFetching = false
+    }
+
     // MARK: Instrumental tracks
 
     // An instrumental song is saved the way a deleted one is (a saved song with no lyric lines), so
@@ -1111,9 +1117,7 @@ import MediaRemoteAdapter
     // the saved song when none exists yet (e.g. lyrics were never found).
     func markCurrentSongInstrumental() {
         guard let trackID = currentlyPlaying, let trackName = currentlyPlayingName else { return }
-        // Stop any lyric search that's still running for this song, right now
-        currentFetchTask?.cancel()
-        isFetching = false
+        cancelLyricFetch()
         do {
             let fetchRequest: NSFetchRequest<SongObject> = SongObject.fetchRequest()
             fetchRequest.predicate = NSPredicate(format: "id == %@", trackID)
@@ -1245,6 +1249,10 @@ import MediaRemoteAdapter
         let localLyrics = try await localFileUploadProvider.localFetch(for: currentlyPlaying, currentlyPlayingName)
         let cleanLyrics = NetworkFetchReturn(lyrics: localLyrics, colorData: nil).processed(withSongName: currentlyPlayingName, duration: duration).lyrics
         if self.currentlyPlaying == currentlyPlaying {
+            // A cancelled or unreadable file gives no lines, and that shouldn't stop the search
+            if !cleanLyrics.isEmpty {
+                cancelLyricFetch()
+            }
             setNewLyricsColorTranslationRomanizationAndStartUpdater(with: cleanLyrics)
         }
         
