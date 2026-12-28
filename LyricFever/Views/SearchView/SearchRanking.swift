@@ -96,6 +96,8 @@ enum SearchRanking {
     }
 
     private static func folded(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        let text = text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        // The Chinese providers write simplified characters where the player may have traditional ones.
+        return text.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? text
     }
 }
