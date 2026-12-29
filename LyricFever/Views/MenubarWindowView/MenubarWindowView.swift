@@ -49,7 +49,7 @@ struct MenubarWindowView: View {
             }
             
             ZStack {
-                if viewmodel.isFetching {
+                if viewmodel.isSearching {
                     Rectangle()
                         .fill(Color.black.opacity(0.5))
                         .clipShape(.rect(cornerRadius: 9))
@@ -58,7 +58,7 @@ struct MenubarWindowView: View {
                         .environment(\.colorScheme, .dark)
                 }
             }
-            .animation(.smooth(duration: 2), value: viewmodel.isFetching)
+            .animation(.smooth(duration: 2), value: viewmodel.isSearching)
         }
         .frame(width: 112, height: 112)
     }
@@ -236,7 +236,7 @@ struct MenubarWindowView: View {
     var displayLyrics: ButtonState {
         if !viewmodel.userDefaultStorage.hasOnboarded {
             return .disabled
-        } else if viewmodel.lyricsIsEmptyPostLoad {
+        } else if viewmodel.lyricsState == .notFound {
             return .disabled
         } else if viewmodel.showLyrics {
             return .enabled
@@ -326,7 +326,7 @@ struct MenubarWindowView: View {
         guard viewmodel.showLyrics else {
             return .disabled
         }
-        guard !viewmodel.lyricsIsEmptyPostLoad else {
+        guard viewmodel.lyricsState != .notFound else {
             return .disabled
         }
         if viewmodel.userDefaultStorage.karaoke {
@@ -340,7 +340,7 @@ struct MenubarWindowView: View {
         guard viewmodel.userDefaultStorage.hasOnboarded else {
             return .disabled
         }
-        if viewmodel.isFetching {
+        if viewmodel.isSearching {
             return .loading
         } else {
             return .clickable
@@ -351,7 +351,7 @@ struct MenubarWindowView: View {
         guard viewmodel.userDefaultStorage.hasOnboarded else {
             return .disabled
         }
-        guard !viewmodel.lyricsIsEmptyPostLoad else {
+        guard viewmodel.lyricsState != .notFound else {
             return .disabled
         }
         if viewmodel.userDefaultStorage.translate {
@@ -359,7 +359,7 @@ struct MenubarWindowView: View {
                 return .loading
             } else if viewmodel.translationExists {
                 return .enabled
-            } else if viewmodel.isFetching {
+            } else if viewmodel.isSearching {
                 // The lyrics are still being searched for, with their translation to follow
                 return .loading
             } else {
@@ -384,7 +384,7 @@ struct MenubarWindowView: View {
             return .disabled
         }
         // attach a separate disabled modifier to prevent slash flashing
-//        if viewmodel.isFetching {
+//        if viewmodel.isSearching {
 //            return .disabled
 //        }
         return .clickable
@@ -457,8 +457,8 @@ struct MenubarWindowView: View {
                     currentHoveredItem = .none
                 }
             }
-            SmallMenubarButton(buttonText: "", imageText: viewmodel.lyricsIsEmptyPostLoad ? "arrow.up.document" : "trash", buttonState: deleteOrUploadState) {
-                if viewmodel.lyricsIsEmptyPostLoad {
+            SmallMenubarButton(buttonText: "", imageText: viewmodel.lyricsState == .notFound ? "arrow.up.document" : "trash", buttonState: deleteOrUploadState) {
+                if viewmodel.lyricsState == .notFound {
                     Task {
                         do {
                             try await viewmodel.uploadLocalLRCFile()
@@ -471,10 +471,10 @@ struct MenubarWindowView: View {
                     viewmodel.deleteLyric(trackID: currentlyPlaying)
                 }
             }
-            .disabled(viewmodel.isFetching)
+            .disabled(viewmodel.isSearching)
             .onHover { isHovering in
                 if isHovering {
-                    if viewmodel.lyricsIsEmptyPostLoad {
+                    if viewmodel.lyricsState == .notFound {
                         currentHoveredItem = .upload
                     } else {
                         currentHoveredItem = .delete

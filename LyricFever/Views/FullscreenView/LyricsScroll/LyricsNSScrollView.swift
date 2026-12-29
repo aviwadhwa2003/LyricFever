@@ -35,7 +35,9 @@ struct LyricsNSScrollView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NonScrollableScrollView {
-        NonScrollableScrollView()
+        let view = NonScrollableScrollView()
+        view.becomeCurrent()
+        return view
     }
 
     func updateNSView(_ view: NonScrollableScrollView, context: Context) {

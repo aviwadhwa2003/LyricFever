@@ -156,7 +156,7 @@ import MediaRemoteAdapter
     }
     
     var canDisplayLyrics: Bool {
-        showLyrics && !lyricsIsEmptyPostLoad
+        showLyrics
     }
 
     var displayKaraoke: Bool {
@@ -238,7 +238,17 @@ import MediaRemoteAdapter
     private var currentFetchTask: Task<[LyricLine], Error>?
     private var currentLyricsUpdaterTask: Task<Void,Error>?
     private var currentLyricsDriftFix: Task<Void,Error>?
-    var isFetching = false
+    /// How far the current song's lyric load has got.
+    enum LyricLoad: Equatable {
+        /// Reading the saved lyrics, before any provider is asked.
+        case loading
+        case searching(provider: String?)
+        case finished
+    }
+    var lyricLoad = LyricLoad.finished
+    var isSearching: Bool {
+        if case .searching = lyricLoad { true } else { false }
+    }
     
     // Songs are translated to user locale
     let systemLocale: Locale
@@ -263,9 +273,22 @@ import MediaRemoteAdapter
     // Override menubar with an update message
     var mustUpdateUrgent: Bool = false
 
-    // Delayed variable to hook onto for fullscreen (whether to display lyrics or not)
-    // Prevents flickering that occurs when we directly bind to currentlyPlayingLyrics.isEmpty()
-    var lyricsIsEmptyPostLoad: Bool = true
+    /// What the lyrics pane is showing.
+    enum LyricsState: Equatable {
+        case displayed
+        case loading
+        case searching(provider: String?)
+        case notFound
+    }
+
+    var lyricsState: LyricsState {
+        guard currentlyPlayingLyrics.isEmpty else { return .displayed }
+        return switch lyricLoad {
+            case .loading: .loading
+            case .searching(let provider): .searching(provider: provider)
+            case .finished: .notFound
+        }
+    }
 
     // Errors thrown by individual providers during the most recent automatic lyric fetch
     // (not "no lyrics found", which isn't an error, just an empty, successful result).
@@ -425,6 +448,7 @@ import MediaRemoteAdapter
             }
             do {
                 print("FetchAllNetworkLyrics: fetching from \(networkLyricProvider.providerName)")
+                lyricLoad = .searching(provider: networkLyricProvider.providerName)
                 let lyrics = try await networkLyricProvider.fetchNetworkLyrics(trackName: currentlyPlayingName, trackID: currentlyPlaying, currentlyPlayingArtist: currentlyPlayingArtist, currentAlbumName: currentAlbumName)
                 // Don't save lyrics for a search that was cancelled while the provider was answering
                 if Task.isCancelled {
@@ -738,8 +762,13 @@ import MediaRemoteAdapter
         translatedLyric = []
         romanizedLyrics = []
         chineseConversionLyrics = []
+        lyricLoad = .loading
         
-        if userDefaultStorage.hasOnboarded, let currentlyPlaying = currentlyPlaying, let currentlyPlayingName = currentlyPlayingName, let lyrics = await fetch(for: currentlyPlaying, currentlyPlayingName) {
+        guard userDefaultStorage.hasOnboarded, let currentlyPlaying, let currentlyPlayingName else {
+            lyricLoad = .finished
+            return
+        }
+        if let lyrics = await fetch(for: currentlyPlaying, currentlyPlayingName) {
             setNewLyricsColorTranslationRomanizationAndStartUpdater(with: lyrics)
 //            currentlyPlayingLyrics = lyrics
 //            romanizeDidChange()
@@ -925,13 +954,13 @@ import MediaRemoteAdapter
         }
         print("Fetch Called for trackID \(trackID), trackName \(trackName), checkCoreDataFirst: \(checkCoreDataFirst)")
         currentFetchTask?.cancel()
-        // i don't set isFetching to true here to prevent "flashes" for CoreData fetches
+        // Not set to searching here: a CoreData read is too quick to be worth showing
         let task = Task { try await self.fetchLyrics(for: trackID, trackName, checkCoreDataFirst: checkCoreDataFirst) }
         currentFetchTask = task
         defer {
-            // If a newer fetch has replaced this one, isFetching is that one's to turn off
+            // If a newer fetch has replaced this one, the state is that one's to finish
             if currentFetchTask == task {
-                isFetching = false
+                lyricLoad = .finished
             }
         }
         do {
@@ -962,8 +991,7 @@ import MediaRemoteAdapter
                 return []
             }
             print("ViewModel FetchLyrics: no lyrics from core data, going to download from internet \(trackID) \(trackName)")
-            print("ViewModel FetchLyrics: isFetching set to true")
-            isFetching = true
+            lyricLoad = .searching(provider: nil)
             
             var networkLyrics: NetworkFetchReturn = await fetchAllNetworkLyrics()
             try Task.checkCancellation()
@@ -1015,13 +1043,13 @@ import MediaRemoteAdapter
         translatedLyric = []
         romanizedLyrics = []
         chineseConversionLyrics = []
-        lyricsIsEmptyPostLoad = true
+        lyricLoad = .finished
     }
 
     // Stop any lyric search that's still running, so it can't save or display over what the user just chose
     func cancelLyricFetch() {
         currentFetchTask?.cancel()
-        isFetching = false
+        lyricLoad = .finished
     }
 
     // MARK: Instrumental tracks
@@ -1149,7 +1177,7 @@ import MediaRemoteAdapter
         chinesePreferenceDidChange()
         // we romanize afterwards, in-case the chinese conversion array was populated
         romanizeDidChange()
-        lyricsIsEmptyPostLoad = currentlyPlayingLyrics.isEmpty
+        lyricLoad = .finished
         if isPlaying, !currentlyPlayingLyrics.isEmpty, showLyrics, userDefaultStorage.hasOnboarded {
             startLyricUpdater()
         }
