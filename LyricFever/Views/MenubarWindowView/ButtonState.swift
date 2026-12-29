@@ -26,9 +26,14 @@ enum ButtonState {
                     return AnyShapeStyle(.primary)
                 }
             case .disabled:
-                return AnyShapeStyle(.thickMaterial)
+                // Flat (not a material) on purpose — .thickMaterial blurs/tints whatever's
+                // behind it, so against a strongly-colored background (e.g. fullscreen view
+                // tinted by album art) it just reads as another shade of that color instead of
+                // a recognizably "off" button. A fixed dark tint stays recessed-looking
+                // regardless of backdrop.
+                return AnyShapeStyle(Color.black.opacity(0.25))
             case .clickable, .loading, .missing:
-                return AnyShapeStyle(.thickMaterial)
+                return AnyShapeStyle(Color.white.opacity(0.15))
         }
     }
 }

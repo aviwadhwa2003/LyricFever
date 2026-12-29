@@ -220,6 +220,16 @@ import MediaRemoteAdapter
     var showLyrics = true
     #if os(macOS)
     var fullscreen = false
+    /// Whether the fullscreen window's Search popover is open. Held here so the menu bar's ⌘F can open it.
+    var showFullscreenSearch = false
+
+    /// Moves the volume by `delta` (0...100), from the player's own volume so a change made in the player
+    /// isn't undone, and moves the slider with it.
+    func adjustVolume(by delta: Int) {
+        let newVolume = min(100, max(0, currentPlayerInstance.volume + delta))
+        currentPlayerInstance.setVolume(to: Double(newVolume))
+        currentVolume = newVolume
+    }
     var spotifyConnectDelay: Bool = false
     var airplayDelay: Bool = false
     #endif
@@ -227,6 +237,23 @@ import MediaRemoteAdapter
     // Counts translation runs, so that one a newer run has replaced leaves everything alone
     @ObservationIgnored private var translationRun = 0
     var translationExists: Bool { !translatedLyric.isEmpty}
+    var isTranslating: Bool { userDefaultStorage.translate && isFetchingTranslation }
+    #if os(macOS)
+    /// Whether translation, romanization or Chinese conversion is on, for the translation buttons' selected look.
+    var translationOptionActive: Bool {
+        userDefaultStorage.translate || userDefaultStorage.romanize || userDefaultStorage.chinesePreference != 0
+    }
+
+    /// The languages the translation menu offers.
+    private(set) var translationLanguages: [Locale.Language] = []
+
+    func loadTranslationLanguages() async {
+        guard translationLanguages.isEmpty else { return }
+        translationLanguages = await Task.detached {
+            await LanguageAvailability().supportedLanguages
+        }.value
+    }
+    #endif
     
     // CoreData container (for saved lyrics)
     let coreDataContainer: NSPersistentContainer

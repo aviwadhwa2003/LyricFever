@@ -28,8 +28,6 @@ protocol Player {
     var volume: Int { get }
     
     // fullscreen functions
-    func decreaseVolume()
-    func increaseVolume()
     func setVolume(to newVolume: Double)
     func togglePlayback()
     func rewind()
@@ -62,12 +60,5 @@ extension Player {
             print("\(#function) failed to download artwork \(error)")
             return nil
         }
-    }
-    
-    func shareURL(for currentlyPlaying: String?) -> URL? {
-        guard let currentlyPlaying, currentlyPlaying.count == 22 else {
-            return nil
-        }
-        return URL(string: "http://open.spotify.com/track/\(currentlyPlaying)")
     }
 }
