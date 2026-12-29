@@ -18,7 +18,7 @@ struct TranslationOptionsContent: View {
         Section("Translation Options") {
             if viewmodel.userDefaultStorage.translate {
                 // Waiting here whenever the translate button shows loading, so the two agree
-                if viewmodel.isFetching && !viewmodel.translationExists {
+                if viewmodel.isSearching && !viewmodel.translationExists {
                     Text("Searching for Lyrics...")
                 } else if viewmodel.isFetchingTranslation {
                     Text("Translating...")
