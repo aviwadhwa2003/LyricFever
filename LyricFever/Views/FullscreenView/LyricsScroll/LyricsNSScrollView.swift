@@ -17,6 +17,8 @@ struct LyricsNSScrollView: NSViewRepresentable {
     let chineseConversionLyrics: [String]
     let translatedLyric:         [String]
     let padding:                 CGFloat
+    /// Size of the lyrics relative to the size they were designed at (1 = 51pt lines).
+    var scale:                   CGFloat = 1
 
     /// What is on screen, to compare the next update against.
     struct Shown {
@@ -24,6 +26,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
         var lines: [LyricLineContent] = []
         var currentIndex: Int?
         var showsTranslations = false
+        var scale: CGFloat = 1
     }
 
     final class Coordinator {
@@ -43,21 +46,24 @@ struct LyricsNSScrollView: NSViewRepresentable {
     func updateNSView(_ view: NonScrollableScrollView, context: Context) {
         let coordinator = context.coordinator
         let old = coordinator.shown
-        let new = Shown(lyrics: lyrics, lines: lineContents(), currentIndex: currentIndex,
-                        showsTranslations: !translatedLyric.isEmpty)
+        var new = Shown(lyrics: lyrics, lines: lineContents(), currentIndex: currentIndex,
+                        showsTranslations: !translatedLyric.isEmpty, scale: scale)
 
         let newSong = new.lyrics != old.lyrics
+        let resized = abs(new.scale - old.scale) > 0.0001
+        if !resized { new.scale = old.scale }
         let textChanged = new.lines != old.lines
         let indexChanged = new.currentIndex != old.currentIndex
         /// The first line became current, or the view opened mid-song.
         let started = old.currentIndex == nil && new.currentIndex != nil
-        let needsRefresh = newSong || textChanged || indexChanged
+        let needsRefresh = newSong || resized || textChanged || indexChanged
         coordinator.shown = new
 
+        view.style.scale = new.scale
         view.lyricsView.verticalPadding = padding
 
         // Only translations toggling: remember where everything is, to animate from.
-        let translationsToggled = !newSong && !indexChanged
+        let translationsToggled = !newSong && !resized && !indexChanged
             && new.showsTranslations != old.showsTranslations
         let before = translationsToggled ? view.translationSnapshot() : nil
 
@@ -66,7 +72,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
             view.lyricsView.replaceLines(count: new.lines.count, style: view.style)
         }
         if needsRefresh {
-            let animated = !newSong && !started
+            let animated = !newSong && !started && !resized
             for (i, (line, content)) in zip(view.lyricsView.lines, new.lines).enumerated() {
                 line.show(content, style: view.style)
                 line.focus(LyricLineFocus(index: i, current: new.currentIndex, count: new.lines.count),
