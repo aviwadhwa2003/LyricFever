@@ -107,18 +107,16 @@ final class LyricCellView: NSView {
         blurRadius = radius
 
         let animates = animated || becomesCurrent
-        let delay = animates && focusChanged && focus.position != .past
-            ? LyricAnimations.focusDelay(linesAway: focus.linesAway) : 0
 
         if animates && focusChanged {
-            LyricAnimations.fade(self, to: opacity, delay: delay)
+            LyricAnimations.fade(self, to: opacity)
         } else if alphaValue != opacity || !animates {
             // An unchanged target leaves a fade in flight to finish.
             layer?.removeAnimation(forKey: LyricAnimations.fadeKey)
             alphaValue = opacity
         }
         if let layer {
-            LyricAnimations.blur(layer, from: previousRadius, to: radius, delay: delay, animated: animates)
+            LyricAnimations.blur(layer, from: previousRadius, to: radius, animated: animates)
         }
     }
 

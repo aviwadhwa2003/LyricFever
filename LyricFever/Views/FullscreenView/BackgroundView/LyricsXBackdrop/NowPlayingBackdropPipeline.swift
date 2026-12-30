@@ -39,7 +39,7 @@ extension AppleMusicLyrics {
         let drawablePixelFormat: MTLPixelFormat
         let drawableColorSpace: CGColorSpace?
         let clearColor: MTLClearColor
-        let fallbackTextureState: ArtworkBackdropTextureState
+        let fallbackTexture: MTLTexture
         let meshVariant: Int
 
         var artworkTransitionDuration: TimeInterval {
@@ -111,10 +111,7 @@ extension AppleMusicLyrics {
             let fallbackLuminosity = configuration.fallbackArtworkColor.x * 0.2126
                 + configuration.fallbackArtworkColor.y * 0.7152
                 + configuration.fallbackArtworkColor.z * 0.0722
-            self.fallbackTextureState = ArtworkBackdropTextureState(
-                texture: fallbackTexture,
-                averageLuminosity: fallbackLuminosity
-            )
+            self.fallbackTexture = fallbackTexture
 
             // What the placeholder grey becomes after darkening and the white
             // lift, so the first frame and any uncovered drawable match it.
@@ -214,8 +211,8 @@ extension AppleMusicLyrics {
             guard encodeBlendPass(
                 commandBuffer: commandBuffer,
                 destinationTexture: blendedTexture,
-                previousArtworkTexture: context.sourceTextureState.texture,
-                currentArtworkTexture: context.destinationTextureState.texture,
+                previousArtworkTexture: context.sourceTexture,
+                currentArtworkTexture: context.destinationTexture,
                 uniforms: uniforms
             ), encodeRotationPass(
                 commandBuffer: commandBuffer,
@@ -269,7 +266,7 @@ extension AppleMusicLyrics {
                 saturation: environment.saturation,
                 whiteMix: configuration.whiteMix,
                 darken: configuration.darken(isDarkAppearance: context.isDarkAppearance),
-                spectrum: .zero
+                spectrum: context.spectrum
             )
         }
 

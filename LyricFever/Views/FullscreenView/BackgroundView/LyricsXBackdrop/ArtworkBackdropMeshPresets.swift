@@ -18,15 +18,6 @@ extension AppleMusicLyrics {
             segmentCount + 1
         }
 
-        /// Returns a procedural five-segment (6 × 6 control point) grid for the given `variant`[cite: 1].
-        static func controlPoints(variant: Int) -> (
-            source: [SIMD2<Float>],
-            destination: [SIMD2<Float>]
-        ) {
-            let surfaces = makeProceduralSurfaces(segmentCount: 5, variant: variant)
-            return (surfaces.source, surfaces.destination)
-        }
-
         /// Returns procedural control points for `segmentCount` (`5` or `8`) and `variant`[cite: 1].
         static func controlPoints(segmentCount: Int, variant: Int) -> ControlPointSurfaces? {
             switch segmentCount {

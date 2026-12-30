@@ -11,15 +11,9 @@ import AppKit
 
 enum LyricAnimations {
     private static let focusFadeDuration: CFTimeInterval = 0.4
-    /// A line that stops being current waits this long per line of distance, up to the maximum.
-    private static let focusDelayPerLine = 0.05
     private static let maximumDelay = 0.3
     /// Lines start this far apart when the lyrics scroll (measured off Apple Music).
     private static let staggerPerLine = 0.04
-
-    static func focusDelay(linesAway: Int) -> CFTimeInterval {
-        min(Double(linesAway) * focusDelayPerLine, maximumDelay)
-    }
 
     static func staggerDelay(linesBehind: Int) -> CFTimeInterval {
         min(Double(max(0, linesBehind)) * staggerPerLine, maximumDelay)
@@ -28,15 +22,13 @@ enum LyricAnimations {
     // MARK: Focus
 
     /// Sets the view's opacity, fading from what is on screen now.
-    static func fade(_ view: NSView, to opacity: CGFloat, delay: CFTimeInterval) {
+    static func fade(_ view: NSView, to opacity: CGFloat) {
         guard let layer = view.layer else { view.alphaValue = opacity; return }
         let animation = CABasicAnimation(keyPath: "opacity")
         animation.fromValue = layer.presentation()?.opacity ?? Float(view.alphaValue)
         animation.toValue = Float(opacity)
         animation.duration = focusFadeDuration
         animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + delay
-        animation.fillMode = .backwards
         view.alphaValue = opacity
         layer.add(animation, forKey: "focusFade")
     }
@@ -45,7 +37,7 @@ enum LyricAnimations {
 
     /// Sets the layer's Gaussian blur, animating from `previous` if the radius changed.
     static func blur(_ layer: CALayer, from previous: CGFloat, to radius: CGFloat,
-                     delay: CFTimeInterval, animated: Bool) {
+                     animated: Bool) {
         let changes = animated && previous != radius
         // A zero-radius filter stays installed while it animates, and is removed afterwards.
         setBlur(layer, radius: radius, keepingZero: changes)
@@ -64,9 +56,6 @@ enum LyricAnimations {
         animation.timingFunction = isSmallStep
             ? CAMediaTimingFunction(controlPoints: 0.33, 0, 0.2, 0.1)
             : CAMediaTimingFunction(name: .easeInEaseOut)
-        animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + delay
-        animation.fillMode = .backwards
-
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak layer] in
             // Only if no later change is still using the filter.

@@ -160,19 +160,22 @@ struct FullscreenView: View {
     /// Opens the translation options as a menu hanging below its toolbar button, or at the pointer if the
     /// button isn't on screen (pushed into the toolbar's overflow menu). AppKit keeps it within the screen.
     func showTranslationMenu() {
-        // After the toggle's own click has finished; popUp doesn't return until the menu closes.
-        DispatchQueue.main.async {
-            let menu = NSHostingMenu(rootView: TranslationOptionsContent()
-                .environment(viewmodel))
-            let window = NSApp.windows.first { $0.identifier?.rawValue == "fullscreen" }
-            let item = window?.toolbar?.items.first { $0.toolTip == Self.translationToolTip }
-            if let button = item?.view, button.window != nil {
-                // The button's view is as tall as its glass, so this gap is measured from the visible edge.
-                let gap: CGFloat = 2
-                let below = button.isFlipped ? button.bounds.maxY + gap : button.bounds.minY - gap
-                menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: below), in: button)
-            } else {
-                menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        // After the toggle's own click has finished. popUp doesn't return until the menu closes, so this
+        // must not be a main-queue block: the queue would be stuck, freezing the background and lyrics.
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                let menu = NSHostingMenu(rootView: TranslationOptionsContent()
+                    .environment(viewmodel))
+                let window = NSApp.windows.first { $0.identifier?.rawValue == "fullscreen" }
+                let item = window?.toolbar?.items.first { $0.toolTip == Self.translationToolTip }
+                if let button = item?.view, button.window != nil {
+                    // The button's view is as tall as its glass, so this gap is measured from the visible edge.
+                    let gap: CGFloat = 2
+                    let below = button.isFlipped ? button.bounds.maxY + gap : button.bounds.minY - gap
+                    menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: below), in: button)
+                } else {
+                    menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+                }
             }
         }
     }
@@ -384,7 +387,7 @@ struct FullscreenView: View {
     }
 
     @ViewBuilder func lyrics(padding: CGFloat, scale: CGFloat) -> some View {
-        let lyricsEmpty = viewmodel.currentlyPlayingLyrics.isEmpty
+        let state = viewmodel.lyricsState
         ZStack {
             // Scroll view is always fully opaque so it can pre-position silently
             // while the ProgressView is covering it.
@@ -420,30 +423,32 @@ struct FullscreenView: View {
                 )
             )
             #endif
-            // ProgressView sits on top and fades out once lyrics are ready,
-            // revealing the already-positioned scroll view underneath.
-            if lyricsEmpty {
-                if viewmodel.lyricsIsEmptyPostLoad && !viewmodel.isFetching {
-                    // Like Apple Music: a plain line, with the instrumental choices under it. It waits a moment
-                    // before showing, so the instant between one song and the next (when the old song's "no
-                    // lyrics" is still set while the saved lyrics load) never flashes it. It leaves at once.
-                    noLyrics(scale: scale)
-                        .transition(.asymmetric(
-                            insertion: .opacity.animation(.easeIn(duration: 0.3).delay(0.6)),
-                            removal: .identity))
-                } else {
-                    VStack(spacing: 10) {
-                        ProgressView()
-                        // Keeps its height while empty, so the spinner doesn't move when the name arrives.
-                        Text(viewmodel.isFetching ? viewmodel.searchingProviderName.map { "Searching \($0)…" } ?? " " : " ")
-                            .font(.callout)
-                            .foregroundStyle(.white.opacity(0.5))
-                    }
-                    .transition(.opacity)
-                }
+            // Sits on top of the scroll view, which is already positioned underneath.
+            switch state {
+            case .displayed, .loading:
+                // Reading saved lyrics is too quick for a spinner to be worth showing.
+                EmptyView()
+            case .searching(let provider):
+                searching(provider: provider)
+            case .notFound:
+                // Like Apple Music: a plain line, with the instrumental choices under it.
+                noLyrics(scale: scale)
+                    .transition(.identity)
             }
         }
-        .animation(.easeOut(duration: 0.6), value: lyricsEmpty)
+        // Only the reveal of the lyrics is animated: the spinner fades away over them.
+        .animation(.easeOut(duration: 0.6), value: state == .displayed)
+    }
+
+    func searching(provider: String?) -> some View {
+        VStack(spacing: 10) {
+            ProgressView()
+            // Keeps its height while empty, so the spinner doesn't move when the name arrives.
+            Text(provider.map { "Searching \($0)…" } ?? " ")
+                .font(.callout)
+                .foregroundStyle(.white.opacity(0.5))
+        }
+        .transition(.opacity)
     }
 
     var body: some View {
@@ -490,8 +495,11 @@ struct FullscreenView: View {
         }
         .background {
             #if os(macOS)
-            ArtworkBackgroundView(artwork: viewmodel.artworkImage, isPlaying: viewmodel.isPlaying)
-                .ignoresSafeArea()
+            // Removed on close, so that a reopened window starts with a fresh view and the current cover.
+            if viewmodel.fullscreen {
+                ArtworkBackgroundView(artwork: viewmodel.artworkImage, isPlaying: viewmodel.isPlaying)
+                    .ignoresSafeArea()
+            }
             #endif
         }
         .onAppear {
