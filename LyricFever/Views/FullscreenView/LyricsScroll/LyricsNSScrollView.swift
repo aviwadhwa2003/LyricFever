@@ -114,7 +114,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
             let text = [romanizedLyrics, chineseConversionLyrics]
                 .first { !$0.isEmpty && i < $0.count }?[i] ?? lyric.words
             var translation: String?
-            if i < translatedLyric.count, translatedLyric[i] != lyric.words, !translatedLyric[i].isEmpty {
+            if i < translatedLyric.count, translatedLyric[i] != translationSourceText(for: lyric.words), !translatedLyric[i].isEmpty {
                 translation = translatedLyric[i]
             }
             return LyricLineContent(text: text, translation: translation)

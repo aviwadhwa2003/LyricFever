@@ -43,8 +43,13 @@ final class LyricCellView: NSView {
     // labels, so no content-size constraints reach SwiftUI's hosting view.
     private let lyricLabel = NSTextField(labelWithString: "")
     private let translationLabel = NSTextField(labelWithString: "")
+    /// A bracketed aside split off the lyric, shown smaller above or below it.
+    private let asideLabel = NSTextField(labelWithString: "")
 
     private var content = LyricLineContent(text: "", translation: nil)
+    /// The content's text, with any bracketed aside split off.
+    private var lyric = ""
+    private var aside: (text: String, position: AnnotationPosition)?
     private var style: LyricsStyle
     private var isCurrent = false
     private var blurRadius: CGFloat = 0
@@ -58,7 +63,7 @@ final class LyricCellView: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = false
-        for label in [lyricLabel, translationLabel] {
+        for label in [lyricLabel, translationLabel, asideLabel] {
             label.textColor = .white
             label.maximumNumberOfLines = 0
             label.lineBreakMode = .byWordWrapping
@@ -67,6 +72,7 @@ final class LyricCellView: NSView {
             addSubview(label)
         }
         translationLabel.alphaValue = style.translationOpacity
+        asideLabel.isHidden = true
         applyFonts()
     }
 
@@ -79,7 +85,18 @@ final class LyricCellView: NSView {
         self.content = content
         self.style = style
         measured = nil
-        lyricLabel.stringValue = content.text
+        if let split = extractBracketAnnotation(from: content.text) {
+            lyric = split.main
+            aside = (split.annotation, split.position)
+        } else {
+            lyric = content.text
+            aside = nil
+        }
+        lyricLabel.stringValue = lyric
+        asideLabel.stringValue = aside?.text ?? ""
+        asideLabel.isHidden = aside == nil
+        // A trailing aside hugs the end of the line; a leading one lines up with the lyric.
+        asideLabel.alignment = aside?.position == .below ? .right : .left
         translationLabel.stringValue = content.translation ?? ""
         translationLabel.isHidden = content.translation == nil
         applyFonts()
@@ -89,6 +106,7 @@ final class LyricCellView: NSView {
     private func applyFonts() {
         lyricLabel.font = style.lyricFont
         translationLabel.font = style.translationFont
+        asideLabel.font = style.asideFont
     }
 
     // MARK: Focus
@@ -126,8 +144,12 @@ final class LyricCellView: NSView {
         if let measured, measured.width == width { return measured.height }
         let textWidth = width - 2 * style.linePadding
         guard textWidth > 0 else { return 2 * style.linePadding + style.minimumLineHeight }
-        var height = LyricTextMeasure.height(content.text, font: style.lyricFont, width: textWidth)
+        var height = LyricTextMeasure.height(lyric, font: style.lyricFont, width: textWidth)
             + 2 * style.linePadding
+        if let aside {
+            height += style.translationGap
+                + LyricTextMeasure.height(aside.text, font: style.asideFont, width: textWidth)
+        }
         if let translation = content.translation {
             height += style.translationGap
                 + LyricTextMeasure.height(translation, font: style.translationFont, width: textWidth)
@@ -144,17 +166,32 @@ final class LyricCellView: NSView {
     private func layoutLabels() {
         let width = bounds.width - 2 * style.linePadding
         guard width > 0 else { return }
-        let lyricHeight = LyricTextMeasure.height(content.text, font: style.lyricFont, width: width)
-        lyricLabel.frame = NSRect(x: style.linePadding, y: style.linePadding, width: width, height: lyricHeight)
+        var y = style.linePadding
 
-        guard let translation = content.translation else { return }
-        translationLabel.frame = NSRect(
-            x: style.linePadding, y: lyricLabel.frame.maxY + style.translationGap, width: width,
-            height: LyricTextMeasure.height(translation, font: style.translationFont, width: width))
+        /// Puts a label at `y`, as tall as its text, and leaves `y` at its bottom.
+        func place(_ label: NSTextField, _ text: String, _ font: NSFont) {
+            let height = LyricTextMeasure.height(text, font: font, width: width)
+            label.frame = NSRect(x: style.linePadding, y: y, width: width, height: height)
+            y += height
+        }
+
+        if let aside, aside.position == .above {
+            place(asideLabel, aside.text, style.asideFont)
+            y += style.translationGap
+        }
+        place(lyricLabel, lyric, style.lyricFont)
+        if let translation = content.translation {
+            y += style.translationGap
+            place(translationLabel, translation, style.translationFont)
+        }
+        if let aside, aside.position == .below {
+            y += style.translationGap
+            place(asideLabel, aside.text, style.asideFont)
+        }
     }
 
-    /// Vertical centre of the lyric itself. The line is anchored by this, so showing or hiding a
-    /// translation leaves the lyric where it is and only moves what is below it.
+    /// Vertical centre of the lyric itself, with any leading aside. The line is anchored by this, so
+    /// showing or hiding a translation leaves the lyric where it is and only moves what is below it.
     var anchorMidY: CGFloat { (lyricLabel.frame.maxY + style.linePadding) / 2 }
 
     // MARK: Translation tuck / untuck

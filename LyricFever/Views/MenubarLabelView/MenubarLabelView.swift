@@ -21,7 +21,7 @@ struct MenubarLabelView: View {
                 // Attempt to display translations
                 if viewmodel.translatedLyric.indices.contains(currentlyPlayingLyricsIndex) {
                     // I don't localize, because I deliver the lyric verbatim
-                    return viewmodel.translatedLyric[currentlyPlayingLyricsIndex]
+                    return translationWithAside(of: viewmodel.currentlyPlayingLyrics[currentlyPlayingLyricsIndex].words, translatedMain: viewmodel.translatedLyric[currentlyPlayingLyricsIndex])
                 } else {
                     // Attempt to display Romanization
                     if viewmodel.romanizedLyrics.indices.contains(currentlyPlayingLyricsIndex) {

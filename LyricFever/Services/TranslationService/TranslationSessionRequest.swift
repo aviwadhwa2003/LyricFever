@@ -9,6 +9,7 @@ import Translation
 
 extension TranslationSession.Request {
     init(lyric: LyricLine) {
-        self.init(sourceText: lyric.words, clientIdentifier: lyric.id.uuidString)
+        // A leading or trailing "(aside)" is shown untranslated, so only the rest is translated.
+        self.init(sourceText: translationSourceText(for: lyric.words), clientIdentifier: lyric.id.uuidString)
     }
 }

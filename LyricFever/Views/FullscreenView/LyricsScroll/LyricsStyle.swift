@@ -12,6 +12,8 @@ import AppKit
 struct LyricsStyle {
     var lyricFont: NSFont { .boldSystemFont(ofSize: 51) }
     var translationFont: NSFont { .systemFont(ofSize: 33, weight: .semibold) }
+    /// A bracketed aside, at 58% of the lyric's size.
+    var asideFont: NSFont { .boldSystemFont(ofSize: 51 * 0.58) }
 
     /// Space around each line, on all four sides.
     var linePadding: CGFloat { 26 }
