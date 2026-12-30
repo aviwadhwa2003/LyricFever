@@ -20,6 +20,10 @@ struct LyricsNSScrollView: NSViewRepresentable {
     let isPlaying:               Bool
     /// The live song position in ms, read each display frame to drive the word highlight.
     let currentTimeMS:           @MainActor () -> TimeInterval
+    /// Size of the lyrics relative to the size they were designed at (1 = 51pt lines).
+    var scale:                   CGFloat = 1
+    /// See `NonScrollableScrollView.topAnchorOffset`.
+    var topAnchorOffset:         CGFloat? = nil
 
     /// What is on screen, to compare the next update against.
     struct Shown {
@@ -27,6 +31,8 @@ struct LyricsNSScrollView: NSViewRepresentable {
         var lines: [LyricLineContent] = []
         var timing = LyricLineTiming(lyrics: [], playerIndex: nil, time: 0)
         var showsTranslations = false
+        var scale: CGFloat = 1
+        var topAnchorOffset: CGFloat?
     }
 
     @MainActor final class Coordinator {
@@ -80,10 +86,13 @@ struct LyricsNSScrollView: NSViewRepresentable {
         let old = coordinator.shown
         let songTime = currentTimeMS()
         let timing = LyricLineTiming(lyrics: lyrics, playerIndex: currentIndex, time: songTime)
-        let new = Shown(lyrics: lyrics, lines: lineContents(), timing: timing,
-                        showsTranslations: !translatedLyric.isEmpty)
+        var new = Shown(lyrics: lyrics, lines: lineContents(), timing: timing,
+                        showsTranslations: !translatedLyric.isEmpty, scale: scale,
+                        topAnchorOffset: topAnchorOffset)
 
         let newSong = new.lyrics != old.lyrics
+        let resized = abs(new.scale - old.scale) > 0.0001
+        if !resized { new.scale = old.scale }
         let textChanged = new.lines != old.lines
         /// Lyrics replaced while others were showing (a search result swapped in): keep the
         /// lines and the scroll position so the swap isn't visible.
@@ -92,13 +101,18 @@ struct LyricsNSScrollView: NSViewRepresentable {
         let anchorChanged = new.timing.anchor != old.timing.anchor
         /// The first line became current, or the view opened mid-song.
         let started = old.timing.current == nil && new.timing.current != nil
-        let needsRefresh = newSong || textChanged || new.timing != old.timing
+        let needsRefresh = newSong || resized || textChanged || new.timing != old.timing
         coordinator.shown = new
 
+        view.style.scale = new.scale
+        view.topAnchorOffset = topAnchorOffset
+        // The portrait pane reaches further up once its place in the window is known: put the
+        // lines where they belong at once, not by gliding there.
+        let paneMoved = old.topAnchorOffset != nil && new.topAnchorOffset != old.topAnchorOffset
         view.lyricsView.verticalPadding = padding
 
         // Only translations toggling: remember where everything is, to animate from.
-        let translationsToggled = !newSong && !indexChanged
+        let translationsToggled = !newSong && !resized && !indexChanged
             && new.showsTranslations != old.showsTranslations
         let before = translationsToggled ? view.translationSnapshot() : nil
 
@@ -112,11 +126,12 @@ struct LyricsNSScrollView: NSViewRepresentable {
             }
         }
         if needsRefresh {
-            let animated = !newSong && !started
+            let animated = !newSong && !started && !resized
             for (i, (line, content)) in zip(view.lyricsView.lines, new.lines).enumerated() {
                 line.show(content, style: view.style)
                 line.focus(LyricLineFocus(index: i, current: new.timing.current,
-                                          singing: new.timing.singing, count: new.lines.count),
+                                          singing: new.timing.singing, count: new.lines.count,
+                                          keepsPrevious: topAnchorOffset != nil),
                            animated: animated, songTime: songTime)
             }
             view.lyricsView.needsLayout = true
@@ -151,6 +166,10 @@ struct LyricsNSScrollView: NSViewRepresentable {
             view.center(onLine: index, animated: false)
         }
 
+        if paneMoved, new.timing.current == nil, !new.lines.isEmpty {
+            coordinator.needsPrePosition = true
+        }
+
         // Scroll after layout has settled.
         DispatchQueue.main.async { [anchor = new.timing.anchor, coordinator] in
             view.syncDocumentFrame()   // again, now that the real dimensions are known
@@ -158,7 +177,7 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 coordinator.needsPrePosition = false
                 // Jump straight there when the lyrics just arrived or we start far down the song:
                 // animating from the top would send every line up the screen.
-                view.center(onLine: anchor, animated: !(newSong || (started && anchor > 1)))
+                view.center(onLine: anchor, animated: !(newSong || paneMoved || (started && anchor > 1)))
             } else if coordinator.needsPrePosition, !view.lyricsView.lines.isEmpty {
                 // New song, nothing sung yet: rest the first line where it will be when it starts.
                 view.layoutSubtreeIfNeeded()

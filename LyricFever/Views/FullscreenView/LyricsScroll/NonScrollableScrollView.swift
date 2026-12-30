@@ -15,6 +15,10 @@ import AppKit
 final class NonScrollableScrollView: NSScrollView {
     let lyricsView = LyricsDocumentView()
     var style = LyricsStyle()
+    /// When set (the portrait layout), lines are anchored from the top instead of 38% down: the line
+    /// before the current one is the first row, this far below the pane's top, and the current one
+    /// follows it. The gap under the header stays fixed however tall the window gets.
+    var topAnchorOffset: CGFloat?
 
     /// The lyrics view on screen, for `recede`: SwiftUI no longer updates a view it is removing.
     static weak var current: NonScrollableScrollView?
@@ -130,7 +134,16 @@ extension NonScrollableScrollView {
 
         let line = lyricsView.lines[index]
         let paneHeight = contentView.bounds.height
-        let wanted = line.frame.minY + line.anchorMidY - paneHeight * style.anchorFraction
+        let wanted: CGFloat
+        if let topAnchorOffset {
+            // With nothing before the first line, leave the room one row would take.
+            let rowTop = index >= 1
+                ? lyricsView.lines[index - 1].frame.minY + lyricsView.lines[index - 1].lastRowTop
+                : line.frame.minY - LyricCellView.portraitRowLead(style: style)
+            wanted = rowTop - topAnchorOffset
+        } else {
+            wanted = line.frame.minY + line.anchorMidY - paneHeight * style.anchorFraction
+        }
         let target = max(0, min(wanted, lyricsView.frame.height - paneHeight))
         let delta = target - contentView.bounds.origin.y
 
@@ -138,7 +151,8 @@ extension NonScrollableScrollView {
         reflectScrolledClipView(contentView)
 
         // Not for a jump of more than a screen (scrubbing, skipping far): the lines would fly across.
-        guard animated, abs(delta) > 1, abs(delta) <= paneHeight else { return }
+        // A "screen" is at least 700pt: in a short pane one wrapped line can be taller than the pane.
+        guard animated, abs(delta) > 1, abs(delta) <= max(paneHeight, 700) else { return }
 
         let first = max(0, index - style.animatedNeighbours)
         let last = min(lyricsView.lines.count - 1, index + style.animatedNeighbours)

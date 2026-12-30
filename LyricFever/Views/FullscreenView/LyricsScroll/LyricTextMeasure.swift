@@ -40,7 +40,7 @@ enum LyricTextMeasure {
 
     /// The height a label asks for. Its rows come out a point taller than TextKit's default line
     /// height (24 against 23 at 19.8pt), which adds up over several rows.
-    private static func labelHeight(_ text: String, font: NSFont, width: CGFloat) -> CGFloat {
+    static func labelHeight(_ text: String, font: NSFont, width: CGFloat) -> CGFloat {
         let cell = NSTextFieldCell(textCell: text)
         cell.font = font
         cell.wraps = true
