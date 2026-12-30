@@ -102,9 +102,7 @@ public class LyricsParser {
             header.offset = TimeInterval(offset) ?? 0
             return
         }
-        if !line.hasSuffix("]") {
-            lyrics += parseLyric(line: line)
-        }
+        lyrics += parseLyric(line: line)
 //        if let editor = parseHeader(prefix: "re", line: line) {
 //            header.editor = editor
 //            return
@@ -127,46 +125,30 @@ public class LyricsParser {
     }
     
     private func parseLyric(line: String) -> [LyricLine] {
-        var cLine = line
-        var items : [LyricLine] = []
-        while(cLine.hasPrefix("[")) {
-            guard let closureIndex = cLine.range(of: "]")?.lowerBound else {
-                break
-            }
-            
-            let startIndex = cLine.index(cLine.startIndex, offsetBy: 1)
-            let endIndex = cLine.index(closureIndex, offsetBy: -1)
-            let amidString = String(cLine[startIndex..<endIndex])
-            
-            let amidStrings = amidString.components(separatedBy: ":")
-            var hour:TimeInterval = 0
-            var minute: TimeInterval = 0
-            var second: TimeInterval = 0
-            if amidStrings.count >= 1 {
-                second = TimeInterval(amidStrings[amidStrings.count - 1]) ?? 0
-            }
-            if amidStrings.count >= 2 {
-                minute = TimeInterval(amidStrings[amidStrings.count - 2]) ?? 0
-            }
-            if amidStrings.count >= 3 {
-                hour = TimeInterval(amidStrings[amidStrings.count - 3]) ?? 0
-            }
-
-//            items.append(LyricLine(startTime: 1000*(hour * 3600 + minute * 60 + second + header.offset), words: <#T##String#>))
-//            
-//            cLine.removeSubrange(line.startIndex..<cLine.index(closureIndex, offsetBy: 1))
-            cLine.removeSubrange(cLine.startIndex..<cLine.index(closureIndex, offsetBy: 1))
-            cLine = cLine.trimmingCharacters(in: .whitespaces)
-                    // Create a LyricLine with the calculated start time and the remaining line as the words
-            let lyricLine = LyricLine(startTime: 1000*(hour * 3600 + minute * 60 + second + header.offset), words: cLine)
-            items.append(lyricLine)
+        var words = line
+        var startTimes: [TimeInterval] = []
+        // A line can open with several time tags, one for each time it's sung
+        while words.hasPrefix("["),
+              let closure = words.range(of: "]"),
+              let startTime = parseTimeTag(words[words.index(after: words.startIndex)..<closure.lowerBound]) {
+            startTimes.append(startTime)
+            words = words[closure.upperBound...].trimmingCharacters(in: .whitespaces)
         }
-        
-//        if items.count == 0 {
-//            items.append(LyricsItem(time: 0, text: line))
-//        }
-
-//        items.forEach{ $0.text = cLine }
-        return items
+        // Skip lines that are nothing but tags
+        if words.isEmpty && line.hasSuffix("]") {
+            return []
+        }
+        // [offset:] is in milliseconds, and a positive one shows lyrics sooner
+        return startTimes.map { LyricLine(startTime: max($0 - header.offset, 0), words: words) }
+    }
+    
+    /// Milliseconds for the inside of a time tag such as "01:23.45", nil for any other tag.
+    private func parseTimeTag(_ tag: Substring) -> TimeInterval? {
+        let tag = tag.trimmingCharacters(in: .whitespaces)
+        guard tag.first?.isNumber == true, tag.contains(":") else {
+            return nil
+        }
+        let seconds = tag.components(separatedBy: ":").reduce(0) { $0 * 60 + (TimeInterval($1) ?? 0) }
+        return 1000 * seconds
     }
 }

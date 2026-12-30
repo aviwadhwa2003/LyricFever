@@ -103,14 +103,14 @@ class KugouLyricProvider: LyricProvider {
 
     func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {
         guard let currentlyPlayingArtist else {
-            return NetworkFetchReturn(lyrics: [], colorData: nil)
+            return NetworkFetchReturn(lyrics: [])
         }
         let result = try await search(term: "\(trackName) \(currentlyPlayingArtist)")
         guard let candidate = await bestCandidate(for: result.data.info, trackName: trackName, artistName: currentlyPlayingArtist) else {
-            return NetworkFetchReturn(lyrics: [], colorData: nil)
+            return NetworkFetchReturn(lyrics: [])
         }
         let lyrics = try await downloadLyrics(candidate: candidate)
-        return NetworkFetchReturn(lyrics: lyrics, colorData: nil)
+        return NetworkFetchReturn(lyrics: lyrics)
     }
 
     func search(trackName: String, artistName: String) async throws -> [SongResult] {

@@ -14,10 +14,6 @@ class AppleMusicPlayer: Player {
     var persistentID: String? {
         appleMusicScript?.currentTrack?.persistentID
     }
-    var alternativeID: String? {
-        let baseID = (appleMusicScript?.currentTrack?.artist ?? "") + (appleMusicScript?.currentTrack?.name ?? "")
-        return baseID.count == 22 ? baseID + "_" : baseID
-    }
     
     var albumName: String? {
         appleMusicScript?.currentTrack?.album
@@ -35,7 +31,7 @@ class AppleMusicPlayer: Player {
             return nil
         }
         let viewmodel = ViewModel.shared
-        return playerPosition * 1000 + 400 + (viewmodel.animatedDisplay ? 400 : 0) + (viewmodel.airplayDelay ?  -2000 : 0)
+        return playerPosition * 1000 + (viewmodel.animatedDisplay ? 400 : 0) + (viewmodel.airplayDelay ?  -2000 : 0)
     }
     var duration: Int? {
         guard let seconds = appleMusicScript?.currentTrack?.duration.map(Int.init) else {

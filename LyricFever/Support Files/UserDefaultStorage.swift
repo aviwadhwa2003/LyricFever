@@ -16,8 +16,12 @@ import ObservableUserDefault
 class UserDefaultStorage {
     @ObservableUserDefault(.init(key: "translate", defaultValue: false, store: .standard))
     @ObservationIgnored var translate: Bool
+    // Saved as an identifier: UserDefaults can't store a Locale.Language.
     @ObservableUserDefault(.init(key: "translationTargetLanguage", store: .standard))
-    @ObservationIgnored var translationTargetLanguage: Locale.Language?
+    @ObservationIgnored var translationTargetLanguageIdentifier: String?
+    var translationTargetLanguage: Locale.Language? {
+        translationTargetLanguageIdentifier.map { Locale.Language(identifier: $0) }
+    }
 //    var furigana = false
     #if os(macOS)
     @ObservableUserDefault(.init(key: "showSongDetailsInMenubar", defaultValue: false, store: .standard))
