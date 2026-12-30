@@ -13,6 +13,7 @@ import AppKit
 struct LyricLineContent: Equatable {
     var text: String
     var translation: String?
+    var words: [LyricWord]? = nil
 }
 
 /// Where a line is relative to the one being sung.
@@ -23,8 +24,10 @@ struct LyricLineFocus {
     var linesAway: Int
     var isLast: Bool
 
-    init(index: Int, current: Int?, count: Int) {
-        if index == current {
+    init(index: Int, current: Int?, singing: Set<Int> = [], count: Int) {
+        // An earlier line still finishing its words is as much in focus as the current one.
+        let inFocus = index == current || singing.contains(index)
+        if inFocus {
             position = .current
         } else if let current, index < current {
             position = .past
@@ -33,7 +36,7 @@ struct LyricLineFocus {
         }
         // Before the first line, blur ramps as if a line above it were current, so nothing jumps
         // when line 0 becomes current.
-        linesAway = abs(index - (current ?? -1))
+        linesAway = inFocus ? 0 : abs(index - (current ?? -1))
         isLast = index == count - 1
     }
 }
@@ -44,6 +47,7 @@ final class LyricCellView: NSView {
     private let lyricLabel = NSTextField(labelWithString: "")
     private let translationLabel = NSTextField(labelWithString: "")
 
+    private let words = LyricCellWords()
     private var content = LyricLineContent(text: "", translation: nil)
     private var style: LyricsStyle
     private var isCurrent = false
@@ -76,13 +80,18 @@ final class LyricCellView: NSView {
 
     func show(_ content: LyricLineContent, style: LyricsStyle) {
         guard content != self.content else { return }
+        // Showing or hiding a translation leaves the lyric, and its word highlight, alone.
+        let lyricChanged = content.text != self.content.text || content.words != self.content.words
         self.content = content
         self.style = style
         measured = nil
-        lyricLabel.stringValue = content.text
+        if lyricChanged {
+            words.stop(restoring: lyricLabel, text: content.text, font: style.lyricFont)
+            lyricLabel.stringValue = content.text
+        }
         translationLabel.stringValue = content.translation ?? ""
         translationLabel.isHidden = content.translation == nil
-        applyFonts()
+        if !words.isActive { applyFonts() }
         layoutLabels()
     }
 
@@ -95,10 +104,22 @@ final class LyricCellView: NSView {
 
     /// `animated` is false when the line should simply appear as it is (new song). The
     /// current line still fades and sharpens then, so the first reveal is visible.
-    func focus(_ focus: LyricLineFocus, animated: Bool) {
+    func focus(_ focus: LyricLineFocus, animated: Bool, songTime: TimeInterval) {
         let becomesCurrent = focus.position == .current
         let focusChanged = becomesCurrent != isCurrent
         isCurrent = becomesCurrent
+
+        // Only lines being sung get word layers; one that just finished keeps its own while it
+        // fades out. Everything else is plain text, dimmed like any other lyric.
+        words.songTime = songTime
+        if becomesCurrent || (focus.position == .past && words.isBuilt) {
+            words.start(words: content.words, text: content.text, on: lyricLabel, font: style.lyricFont)
+        } else {
+            words.stop(restoring: lyricLabel, text: content.text, font: style.lyricFont)
+        }
+        words.setCurrent(becomesCurrent, animated: animated)
+        words.layout(over: lyricLabel, in: self, font: style.lyricFont, isCurrent: becomesCurrent,
+                     animateSelection: focusChanged && animated)
 
         let opacity: CGFloat = focus.isLast || focus.position == .past ? 0
             : becomesCurrent ? 1 : style.upcomingOpacity
@@ -118,6 +139,18 @@ final class LyricCellView: NSView {
         if let layer {
             LyricAnimations.blur(layer, from: previousRadius, to: radius, animated: animates)
         }
+    }
+
+    // MARK: Word highlight
+
+    var hasWordHighlight: Bool { words.isActive }
+
+    func updateWords(time: TimeInterval) {
+        words.update(time: time)
+    }
+
+    func syncPlayback(isPlaying: Bool, time: TimeInterval) {
+        words.syncPlayback(isPlaying: isPlaying, time: time)
     }
 
     // MARK: Layout
@@ -146,6 +179,7 @@ final class LyricCellView: NSView {
         guard width > 0 else { return }
         let lyricHeight = LyricTextMeasure.height(content.text, font: style.lyricFont, width: width)
         lyricLabel.frame = NSRect(x: style.linePadding, y: style.linePadding, width: width, height: lyricHeight)
+        words.layout(over: lyricLabel, in: self, font: style.lyricFont, isCurrent: isCurrent)
 
         guard let translation = content.translation else { return }
         translationLabel.frame = NSRect(

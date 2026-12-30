@@ -24,9 +24,11 @@ public class SongObject: NSManagedObject {
         if !LocalLyrics.isEmpty {
             self.lyricsTimestamps = LocalLyrics.map {$0.startTimeMS}
             self.lyricsWords = LocalLyrics.map {$0.words}
+            self.lyricsWordTimings = SongObject.wordTimingsData(for: LocalLyrics)
         } else {
             self.lyricsTimestamps = []
             self.lyricsWords = []
+            self.lyricsWordTimings = nil
         }
         
     }

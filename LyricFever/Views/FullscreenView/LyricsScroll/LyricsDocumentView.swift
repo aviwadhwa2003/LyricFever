@@ -22,6 +22,17 @@ final class LyricsDocumentView: NSView {
         needsLayout = true
     }
 
+    /// Adds or drops lines at the end, keeping the rest with their opacity, blur and size.
+    func resizeLines(count: Int, style: LyricsStyle) {
+        while lines.count > count { lines.removeLast().removeFromSuperview() }
+        while lines.count < count {
+            let line = LyricCellView(style: style)
+            addSubview(line)
+            lines.append(line)
+        }
+        needsLayout = true
+    }
+
     override func layout() {
         super.layout()
         guard bounds.width > 0 else { return }
