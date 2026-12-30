@@ -2,8 +2,8 @@
 //  LyricsNSScrollView.swift
 //  Lyric Fever
 //
-//  Custom AppKit lyrics list for the fullscreen view: works out what changed since the last
-//  update, and refreshes, scrolls or animates to suit.
+//  Custom AppKit lyrics list for the fullscreen view: turns SwiftUI's inputs into what should be
+//  on screen. NonScrollableScrollView.apply(_:) works out what changed and animates to suit.
 //
 
 #if os(macOS)
@@ -18,92 +18,13 @@ struct LyricsNSScrollView: NSViewRepresentable {
     let translatedLyric:         [String]
     let padding:                 CGFloat
 
-    /// What is on screen, to compare the next update against.
-    struct Shown {
-        var lyrics: [LyricLine] = []
-        var lines: [LyricLineContent] = []
-        var currentIndex: Int?
-        var showsTranslations = false
-    }
-
-    final class Coordinator {
-        var shown = Shown()
-        /// Set by a new song, until the first scroll after it.
-        var needsPrePosition = false
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
     func makeNSView(context: Context) -> NonScrollableScrollView {
         NonScrollableScrollView()
     }
 
     func updateNSView(_ view: NonScrollableScrollView, context: Context) {
-        let coordinator = context.coordinator
-        let old = coordinator.shown
-        let new = Shown(lyrics: lyrics, lines: lineContents(), currentIndex: currentIndex,
-                        showsTranslations: !translatedLyric.isEmpty)
-
-        let newSong = new.lyrics != old.lyrics
-        let textChanged = new.lines != old.lines
-        let indexChanged = new.currentIndex != old.currentIndex
-        /// The first line became current, or the view opened mid-song.
-        let started = old.currentIndex == nil && new.currentIndex != nil
-        let needsRefresh = newSong || textChanged || indexChanged
-        coordinator.shown = new
-
-        view.lyricsView.verticalPadding = padding
-
-        // Only translations toggling: remember where everything is, to animate from.
-        let translationsToggled = !newSong && !indexChanged
-            && new.showsTranslations != old.showsTranslations
-        let before = translationsToggled ? view.translationSnapshot() : nil
-
-        if newSong {
-            coordinator.needsPrePosition = true
-            view.lyricsView.replaceLines(count: new.lines.count, style: view.style)
-        }
-        if needsRefresh {
-            let animated = !newSong && !started
-            for (i, (line, content)) in zip(view.lyricsView.lines, new.lines).enumerated() {
-                line.show(content, style: view.style)
-                line.focus(LyricLineFocus(index: i, current: new.currentIndex, count: new.lines.count),
-                           animated: animated)
-            }
-            view.lyricsView.needsLayout = true
-        }
-        view.syncDocumentFrame()
-
-        // A change of layout alone is corrected before AppKit draws, so there is no visible jump.
-        let movedToNewLine = indexChanged && new.currentIndex != nil
-        if needsRefresh, !movedToNewLine, !newSong {
-            view.lyricsView.layoutSubtreeIfNeeded()
-            if let index = new.currentIndex {
-                view.center(onLine: index, animated: false)
-            }
-            // Before the first line, the first line is the anchor.
-            if let before {
-                view.animateTranslations(from: before, anchor: new.currentIndex ?? 0)
-            }
-        }
-
-        // Scroll after layout has settled.
-        DispatchQueue.main.async { [currentIndex, coordinator] in
-            view.syncDocumentFrame()   // again, now that the real dimensions are known
-            if let currentIndex {
-                coordinator.needsPrePosition = false
-                // Jump straight there when the lyrics just arrived or we start far down the song:
-                // animating from the top would send every line up the screen.
-                view.center(onLine: currentIndex, animated: !(newSong || (started && currentIndex > 1)))
-            } else if coordinator.needsPrePosition, !view.lyricsView.lines.isEmpty {
-                // New song, nothing sung yet: rest the first line where it will be when it starts.
-                view.layoutSubtreeIfNeeded()
-                view.syncDocumentFrame()
-                guard view.contentView.bounds.width > view.style.trailingInset else { return }
-                coordinator.needsPrePosition = false
-                view.center(onLine: 0, animated: false)
-            }
-        }
+        view.apply(LyricsViewState(lyrics: lyrics, lines: lineContents(), currentIndex: currentIndex,
+                                   showsTranslations: !translatedLyric.isEmpty, padding: padding))
     }
 
     /// Each line's text after romanization or Chinese conversion, with its translation.
