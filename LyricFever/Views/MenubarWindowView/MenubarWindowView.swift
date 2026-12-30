@@ -7,7 +7,6 @@
 
 import SwiftUI
 import LaunchAtLogin
-import Translation
 
 struct MenubarWindowView: View {
     @Environment(\.openURL) var openURL
@@ -16,7 +15,6 @@ struct MenubarWindowView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.colorScheme) var colorScheme
     @State var currentHoveredItem = MenubarButtonHighlight.none
-    @State var supportedLanguages: [Locale.Language] = []
     @State var showingNetworkErrorDetails = false
     
     @ViewBuilder
@@ -41,7 +39,7 @@ struct MenubarWindowView: View {
             }
             
             ZStack {
-                if viewmodel.isFetching {
+                if viewmodel.isSearching {
                     Rectangle()
                         .fill(Color.black.opacity(0.5))
                         .clipShape(.rect(cornerRadius: 9))
@@ -50,7 +48,7 @@ struct MenubarWindowView: View {
                         .environment(\.colorScheme, .dark)
                 }
             }
-            .animation(.smooth(duration: 2), value: viewmodel.isFetching)
+            .animation(.smooth(duration: 2), value: viewmodel.isSearching)
         }
         .frame(width: 112, height: 112)
     }
@@ -68,6 +66,31 @@ struct MenubarWindowView: View {
                     .frame(height: 15)
             }
         }
+    }
+
+    // Overflow menu beside the song title/artist for per-song actions
+    @ViewBuilder
+    var songOptionsMenu: some View {
+        @Bindable var viewmodel = viewmodel
+        Menu {
+            Button("Mark Song as Instrumental") {
+                viewmodel.markCurrentSongInstrumental()
+            }
+            .disabled(viewmodel.currentlyPlaying == nil)
+            Toggle("Mark Album as Instrumental", isOn: Binding(
+                get: { viewmodel.isCurrentAlbumInstrumental },
+                set: { viewmodel.setCurrentAlbumInstrumental($0) }
+            ))
+            .disabled(viewmodel.currentAlbumInstrumentalKey == nil)
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .environment(\.colorScheme, .dark)
+        .menuIndicator(.hidden)
+        .tint(viewmodel.currentBackground ?? .accentColor)
+        .frame(width: 30)
+        .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
+        .help("Song options")
     }
 
     // Toggles the network error details panel (see networkErrorDetailsPanel) open/closed.
@@ -154,6 +177,7 @@ struct MenubarWindowView: View {
                     songDetails
                     Spacer()
                     networkErrorToggleButton
+                    songOptionsMenu
 //                    LikeButton()
 //                        .task(id: viewmodel.currentlyPlaying) {
 //                            guard let currentlyPlaying = viewmodel.currentlyPlaying else {
@@ -202,7 +226,7 @@ struct MenubarWindowView: View {
     var displayLyrics: ButtonState {
         if !viewmodel.userDefaultStorage.hasOnboarded {
             return .disabled
-        } else if viewmodel.lyricsIsEmptyPostLoad {
+        } else if viewmodel.lyricsState == .notFound {
             return .disabled
         } else if viewmodel.showLyrics {
             return .enabled
@@ -266,7 +290,7 @@ struct MenubarWindowView: View {
 
     @ViewBuilder
     var translationAndRomanizationView: some View {
-        TranslationOptionsContent(supportedLanguages: supportedLanguages)
+        TranslationOptionsContent()
     }
     
     @ViewBuilder
@@ -292,7 +316,7 @@ struct MenubarWindowView: View {
         guard viewmodel.showLyrics else {
             return .disabled
         }
-        guard !viewmodel.lyricsIsEmptyPostLoad else {
+        guard viewmodel.lyricsState != .notFound else {
             return .disabled
         }
         if viewmodel.userDefaultStorage.karaoke {
@@ -306,7 +330,7 @@ struct MenubarWindowView: View {
         guard viewmodel.userDefaultStorage.hasOnboarded else {
             return .disabled
         }
-        if viewmodel.isFetching {
+        if viewmodel.isSearching {
             return .loading
         } else {
             return .clickable
@@ -317,18 +341,21 @@ struct MenubarWindowView: View {
         guard viewmodel.userDefaultStorage.hasOnboarded else {
             return .disabled
         }
-        guard !viewmodel.lyricsIsEmptyPostLoad else {
+        guard viewmodel.lyricsState != .notFound else {
             return .disabled
         }
         if viewmodel.userDefaultStorage.translate {
-            if viewmodel.isFetchingTranslation {
+            if viewmodel.isTranslating {
                 return .loading
             } else if viewmodel.translationExists {
                 return .enabled
+            } else if viewmodel.isSearching {
+                // The lyrics are still being searched for, with their translation to follow
+                return .loading
             } else {
                 return .missing
             }
-        } else if viewmodel.userDefaultStorage.romanize {
+        } else if viewmodel.translationOptionActive {
             return .enabled
         } else {
             return .clickable
@@ -347,7 +374,7 @@ struct MenubarWindowView: View {
             return .disabled
         }
         // attach a separate disabled modifier to prevent slash flashing
-//        if viewmodel.isFetching {
+//        if viewmodel.isSearching {
 //            return .disabled
 //        }
         return .clickable
@@ -420,8 +447,8 @@ struct MenubarWindowView: View {
                     currentHoveredItem = .none
                 }
             }
-            SmallMenubarButton(buttonText: "", imageText: viewmodel.lyricsIsEmptyPostLoad ? "arrow.up.document" : "trash", buttonState: deleteOrUploadState) {
-                if viewmodel.lyricsIsEmptyPostLoad {
+            SmallMenubarButton(buttonText: "", imageText: viewmodel.lyricsState == .notFound ? "arrow.up.document" : "trash", buttonState: deleteOrUploadState) {
+                if viewmodel.lyricsState == .notFound {
                     Task {
                         do {
                             try await viewmodel.uploadLocalLRCFile()
@@ -434,10 +461,10 @@ struct MenubarWindowView: View {
                     viewmodel.deleteLyric(trackID: currentlyPlaying)
                 }
             }
-            .disabled(viewmodel.isFetching)
+            .disabled(viewmodel.isSearching)
             .onHover { isHovering in
                 if isHovering {
-                    if viewmodel.lyricsIsEmptyPostLoad {
+                    if viewmodel.lyricsState == .notFound {
                         currentHoveredItem = .upload
                     } else {
                         currentHoveredItem = .delete
@@ -705,6 +732,15 @@ struct MenubarWindowView: View {
                 .animation(.smooth, value: viewmodel.currentBackground)
         )
         .animation(.snappy(duration: 0.25), value: showingNetworkErrorDetails)
+        .background {
+            // Invisible button so Esc closes the window, even with nothing focused
+            Button("Close") {
+                dismiss()
+            }
+            .keyboardShortcut(.cancelAction)
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
         .onChange(of: viewmodel.networkFetchErrors) {
             if viewmodel.networkFetchErrors.isEmpty {
                 showingNetworkErrorDetails = false
@@ -719,12 +755,7 @@ struct MenubarWindowView: View {
             }
         }
         .task {
-            let languages = await Task.detached {
-                await LanguageAvailability().supportedLanguages
-            }.value
-            await MainActor.run {
-                supportedLanguages = languages
-            }
+            await viewmodel.loadTranslationLanguages()
         }
     }
 }

@@ -18,14 +18,15 @@ extension NavigationState: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         self.url = webView.url
         
-        print("url is \(String(describing: self.url))")
-        
+        // Host and path only: sign-in URLs carry tokens and one-time codes in the query and fragment
+        print("url is \(self.url?.host ?? "none")\(self.url?.path ?? "")")
+
         if ((self.url?.absoluteString.starts(with: "https://open.spotify.com")) ?? false) {
             ViewModel.shared.checkIfLoggedIn()
         }
         
         if (self.url?.absoluteString.starts(with: "https://accounts.google.com/") ?? false) {
-            print("google link discovered woah \(self.url?.absoluteString ?? "none" )")
+            print("google link discovered woah")
             webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.4 Safari/605.1.15"
         }
     }

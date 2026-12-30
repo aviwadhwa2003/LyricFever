@@ -11,16 +11,6 @@ import Foundation
 import simd
 
 extension AppleMusicLyrics {
-    /// The parameters `MediaCoreUI.Backdrop.CompositeRenderer` runs with in
-    /// Music 26.6's Now Playing full-window player, fixed to the "exciting"
-    /// intensity the lyrics tab selects (`SpectrumAnalysis.intensity == 1`).
-    ///
-    /// Every default was read out of MediaCoreUI 26.6 (image base
-    /// `0x25953e000`): the environment table at `0x25967A234`, the model
-    /// matrices at `0x25967A4F8` / `0x259680AAC`, the blur sigma at
-    /// `0x25967FA34`, the per-frame tick at `0x25967B980`, the texture loader
-    /// at `0x25967FCB0`, and the shader IR of `rotation_*` / `pinch_*` /
-    /// `blended_fragment` in the framework's `default.metallib`.
     struct NowPlayingBackdropConfiguration: Sendable {
         struct RotationInstance: Sendable, Equatable {
             let modelMatrix: simd_float4x4
@@ -38,24 +28,6 @@ extension AppleMusicLyrics {
             let blurRadiusPoints: Float
         }
 
-        /// Hue-dependent colour grading of saturated reds and blues. The original parameters were
-        /// fitted to a colour lookup table extracted from Apple's framework; those values are not
-        /// shipped here, so grading is off (`mix` is 0) and every strength is neutral. The shader
-        /// stage stays so a grade of our own can be dropped in.
-        struct ColorGrading: Sendable, Equatable {
-            var redStrength: Float = 0
-            var redSpill: Float = 0
-            var blueStrength: Float = 0
-            var blueSpill: Float = 0
-            var plateauEnd: Float = 0.5
-            var falloffEnd: Float = 1
-            var secondaryDarkening: Float = 0
-            /// 1 applies the grade, 0 leaves colours ungraded.
-            var mix: Float = 0
-
-            init() {}
-        }
-
         /// Longest edge the cover is redrawn to before upload.
         let artworkDimension: Int
         /// The rotating canvas is the drawable shifted right by this many bits
@@ -64,7 +36,6 @@ extension AppleMusicLyrics {
         let drawableScale: CGFloat
         let artworkTransitionDuration: TimeInterval
         let artworkTransitionTimingFunction: CubicBezierTimingFunction
-        let artworkAbsenceFallbackDelay: TimeInterval
         /// Music adds 1/60 s of backdrop time per frame while drawing at 30 FPS,
         /// so its motion runs at half wall-clock speed. The panel keeps the
         /// display's own frame rate and scales wall-clock time instead.
@@ -78,7 +49,6 @@ extension AppleMusicLyrics {
         let whiteMix: Float
         let darkAppearanceDarken: Float
         let lightAppearanceDarken: Float
-        let colorGrading: ColorGrading
         let rotationInstances: [RotationInstance]
         let landscapeEnvironment: Environment
         let portraitEnvironment: Environment
@@ -96,9 +66,8 @@ extension AppleMusicLyrics {
                 firstControlPoint: SIMD2(0, 0),
                 secondControlPoint: SIMD2(0.3, 1)
             ),
-            artworkAbsenceFallbackDelay: TimeInterval = 1.2,
             animationTimeScale: Double = 0.5,
-            meshSubdivisionLevel: Int = 2,
+            meshSubdivisionLevel: Int = 3,
             meshVariant: Int? = nil,
             warpTimingSpeed: Float = 3.5,
             pinchMix: Float = 1,
@@ -108,7 +77,6 @@ extension AppleMusicLyrics {
             // white lyrics readable.
             darkAppearanceDarken: Float = 0.35,
             lightAppearanceDarken: Float = 0.35,
-            colorGrading: ColorGrading = ColorGrading(),
             rotationInstances: [RotationInstance] = NowPlayingBackdropConfiguration.musicRotationInstances,
             // Music blurs landscape windows by 120 pt. At that radius most covers dissolve into broad
             // colour with no recognisable shape, so Lyric Fever uses a smaller radius.
@@ -123,7 +91,6 @@ extension AppleMusicLyrics {
             self.drawableScale = drawableScale
             self.artworkTransitionDuration = artworkTransitionDuration
             self.artworkTransitionTimingFunction = artworkTransitionTimingFunction
-            self.artworkAbsenceFallbackDelay = artworkAbsenceFallbackDelay
             self.animationTimeScale = animationTimeScale
             self.meshSubdivisionLevel = meshSubdivisionLevel
             self.meshVariant = meshVariant
@@ -132,7 +99,6 @@ extension AppleMusicLyrics {
             self.whiteMix = whiteMix
             self.darkAppearanceDarken = darkAppearanceDarken
             self.lightAppearanceDarken = lightAppearanceDarken
-            self.colorGrading = colorGrading
             self.rotationInstances = rotationInstances
             self.landscapeEnvironment = landscapeEnvironment
             self.portraitEnvironment = portraitEnvironment
@@ -213,13 +179,6 @@ extension AppleMusicLyrics {
             environment(isLandscape: isLandscape).blurRadiusPoints
                 * Float(max(1, backingScaleFactor))
                 / Float(1 << canvasDownsampleShift)
-        }
-
-        func drawablePixelSize(forNativeBackingSize nativeBackingSize: CGSize) -> CGSize {
-            ArtworkBackdropDrawableSizing.pixelSize(
-                forNativeBackingSize: nativeBackingSize,
-                scale: drawableScale
-            )
         }
 
         private static func translationScaleMatrix(

@@ -9,7 +9,7 @@
 //  main lyric / bracketed aside split out of it) and hands them to LyricsX's CALayer line renderer
 //  (LyricsXWordSync/, hosted by LyricWordSyncHost) as `SynchronizedTextTiming`.
 //
-//  The hooks in LyricsNSScrollView.swift and FullscreenView.swift are tagged "[word-sync]".
+//  The hooks in LyricsScroll/LyricCellWords.swift and FullscreenView.swift.
 //
 
 #if os(macOS)
@@ -99,7 +99,7 @@ struct LyricWordHighlight {
 
     /// `displayedText` with every word's own range made fully transparent -- every word gets
     /// its own overlay layer pair for as long as this line is current (see
-    /// LyricsNSScrollView's per-word setup), so primaryLabel itself never needs to show them;
+    /// LyricCellWords), so the label itself never needs to show them;
     /// only whitespace between words (invisible either way) is left at its plain color. This
     /// doesn't change as time passes, so it only needs computing once, not every tick.
     func baseAttributedString(font: NSFont, alignment: NSTextAlignment) -> NSAttributedString {

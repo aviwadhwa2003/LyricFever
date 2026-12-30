@@ -24,30 +24,7 @@ extension AppleMusicLyrics {
         }
     }
 
-    /// Mirrors `NowPlayingColorGrading` in the shader; 32 bytes.
-    struct NowPlayingColorGradingUniforms {
-        var redStrength: Float
-        var redSpill: Float
-        var blueStrength: Float
-        var blueSpill: Float
-        var plateauEnd: Float
-        var falloffEnd: Float
-        var secondaryDarkening: Float
-        var mix: Float
-
-        init(_ colorGrading: NowPlayingBackdropConfiguration.ColorGrading) {
-            self.redStrength = colorGrading.redStrength
-            self.redSpill = colorGrading.redSpill
-            self.blueStrength = colorGrading.blueStrength
-            self.blueSpill = colorGrading.blueSpill
-            self.plateauEnd = colorGrading.plateauEnd
-            self.falloffEnd = colorGrading.falloffEnd
-            self.secondaryDarkening = colorGrading.secondaryDarkening
-            self.mix = colorGrading.mix
-        }
-    }
-
-    /// Mirrors `NowPlayingBackdropUniforms` in the shader; 384 bytes. The
+    /// Mirrors `NowPlayingBackdropUniforms` in the shader; 352 bytes. The
     /// order and padding are what makes the Swift and Metal layouts agree, and
     /// `NowPlayingBackdropUniformsTests` pins every offset.
     struct NowPlayingBackdropUniforms {
@@ -66,6 +43,5 @@ extension AppleMusicLyrics {
         var darken: Float
         var padding: Float = 0
         var spectrum: SIMD4<Float>
-        var colorGrading: NowPlayingColorGradingUniforms
     }
 }

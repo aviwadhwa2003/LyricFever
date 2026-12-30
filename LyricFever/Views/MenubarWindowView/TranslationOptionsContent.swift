@@ -11,14 +11,20 @@ import Translation
 struct TranslationOptionsContent: View {
     @Environment(\.openURL) var openURL
     @Environment(ViewModel.self) var viewmodel
-    let supportedLanguages: [Locale.Language]
 
     var body: some View {
         @Bindable var viewmodel = viewmodel
         Section("Translation Options") {
             if viewmodel.userDefaultStorage.translate {
-                Text(!viewmodel.translatedLyric.isEmpty ? "Translated Lyrics 😃" : "No Translation ☹️")
-                if viewmodel.translatedLyric.isEmpty {
+                // Waiting here whenever the translate button shows loading, so the two agree
+                if viewmodel.isSearching && !viewmodel.translationExists {
+                    Text("Searching for Lyrics...")
+                } else if viewmodel.isFetchingTranslation {
+                    Text("Translating...")
+                } else if viewmodel.translationExists {
+                    Text("Translated Lyrics 😃")
+                } else {
+                    Text("No Translation ☹️")
                     Button("Translation Help") {
                         openURL(URL(string: "https://aviwadhwa.com/TranslationHelp")!)
                     }
@@ -68,7 +74,7 @@ struct TranslationOptionsContent: View {
         Section("Translation Settings for This Song") {
             Picker("Source Language", selection: translationSourceLanguagePickerBinding) {
                 Text("Auto").tag(nil as String?)
-                ForEach(supportedLanguages, id: \.maximalIdentifier) { language in
+                ForEach(viewmodel.translationLanguages, id: \.maximalIdentifier) { language in
                     Text(Locale.current.localizedString(forIdentifier: language.minimalIdentifier) ?? language.maximalIdentifier).tag(language.maximalIdentifier)
                 }
             }
@@ -76,10 +82,10 @@ struct TranslationOptionsContent: View {
 //        .onChange(of: viewmodel.translationSourceLanguage) {
 //        }
         Section("Translation Settings for All Songs") {
-            Picker("Target Language", selection: $viewmodel.userDefaultStorage.translationTargetLanguage) {
-                Text("System (\(viewmodel.systemLocaleString))").tag(nil as Locale.Language?)
-                ForEach(supportedLanguages, id: \.maximalIdentifier) { language in
-                    Text(Locale.current.localizedString(forIdentifier: language.minimalIdentifier) ?? language.maximalIdentifier).tag(language)
+            Picker("Target Language", selection: $viewmodel.userDefaultStorage.translationTargetLanguageIdentifier) {
+                Text("System (\(viewmodel.systemLocaleString))").tag(nil as String?)
+                ForEach(viewmodel.translationLanguages, id: \.maximalIdentifier) { language in
+                    Text(Locale.current.localizedString(forIdentifier: language.minimalIdentifier) ?? language.maximalIdentifier).tag(language.maximalIdentifier)
                 }
             }
         }

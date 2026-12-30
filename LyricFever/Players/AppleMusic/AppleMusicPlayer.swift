@@ -14,10 +14,6 @@ class AppleMusicPlayer: Player {
     var persistentID: String? {
         appleMusicScript?.currentTrack?.persistentID
     }
-    var alternativeID: String? {
-        let baseID = (appleMusicScript?.currentTrack?.artist ?? "") + (appleMusicScript?.currentTrack?.name ?? "")
-        return baseID.count == 22 ? baseID + "_" : baseID
-    }
     
     var albumName: String? {
         appleMusicScript?.currentTrack?.album
@@ -35,7 +31,7 @@ class AppleMusicPlayer: Player {
             return nil
         }
         let viewmodel = ViewModel.shared
-        return playerPosition * 1000 + 400 + (viewmodel.animatedDisplay ? 400 : 0) + (viewmodel.airplayDelay ?  -2000 : 0)
+        return playerPosition * 1000 + (viewmodel.animatedDisplay ? 400 : 0) + (viewmodel.airplayDelay ?  -2000 : 0)
     }
     var duration: Int? {
         guard let seconds = appleMusicScript?.currentTrack?.duration.map(Int.init) else {
@@ -72,23 +68,14 @@ class AppleMusicPlayer: Player {
     func setVolume(to newVolume: Double) {
         appleMusicScript?.setSoundVolume?(Int(newVolume))
     }
-    // See SpotifyPlayer's equivalent methods — ScriptingBridge calls are a blocking Apple Event
-    // round trip, dispatched off the main thread so they can't stall the button's own tap
-    // handling/animation while waiting on Music.app.
     func togglePlayback() {
-        DispatchQueue.global(qos: .userInitiated).async { [appleMusicScript] in
-            appleMusicScript?.playpause?()
-        }
+        appleMusicScript?.playpause?()
     }
     func rewind() {
-        DispatchQueue.global(qos: .userInitiated).async { [appleMusicScript] in
-            appleMusicScript?.previousTrack?()
-        }
+        appleMusicScript?.previousTrack?()
     }
     func forward() {
-        DispatchQueue.global(qos: .userInitiated).async { [appleMusicScript] in
-            appleMusicScript?.nextTrack?()
-        }
+        appleMusicScript?.nextTrack?()
     }
     
     var artworkImage: NSImage?
