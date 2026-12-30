@@ -20,19 +20,6 @@ extension AppleMusicLyrics {
         case unableToCreateFallbackTexture
     }
 
-    /// Music 26's Now Playing backdrop, `MediaCoreUI.Backdrop.CompositeRenderer`,
-    /// rebuilt on public Metal: `TextureBlender` → `RotatingArtworkRenderer` →
-    /// `MPSImageGaussianBlur` → `PinchRenderer`.
-    ///
-    /// 1. The blend pass crossfades the previous and current 128 pixel covers
-    ///    into a 128 × 128 half-float texture.
-    /// 2. The rotation pass draws three copies of that texture onto a canvas a
-    ///    quarter of the drawable's size, cleared to transparent, darkening and
-    ///    saturating each copy in gamma space.
-    /// 3. The canvas is blurred with a point-sized sigma.
-    /// 4. The pinch pass warps the blurred canvas through a subdivided
-    ///    `CAMeshTransform`-style grid onto the drawable, unpremultiplies the
-    ///    blurred edge, lifts towards white and grades saturated reds and blues.
     final class NowPlayingBackdropPipeline: ArtworkBackdropFramePipeline {
         static let intermediatePixelFormat: MTLPixelFormat = .rgba16Float
 
@@ -52,7 +39,7 @@ extension AppleMusicLyrics {
         let drawablePixelFormat: MTLPixelFormat
         let drawableColorSpace: CGColorSpace?
         let clearColor: MTLClearColor
-        let fallbackTextureState: ArtworkBackdropTextureState
+        let fallbackTexture: MTLTexture
         let meshVariant: Int
 
         var artworkTransitionDuration: TimeInterval {
@@ -124,10 +111,7 @@ extension AppleMusicLyrics {
             let fallbackLuminosity = configuration.fallbackArtworkColor.x * 0.2126
                 + configuration.fallbackArtworkColor.y * 0.7152
                 + configuration.fallbackArtworkColor.z * 0.0722
-            self.fallbackTextureState = ArtworkBackdropTextureState(
-                texture: fallbackTexture,
-                averageLuminosity: fallbackLuminosity
-            )
+            self.fallbackTexture = fallbackTexture
 
             // What the placeholder grey becomes after darkening and the white
             // lift, so the first frame and any uncovered drawable match it.
@@ -227,8 +211,8 @@ extension AppleMusicLyrics {
             guard encodeBlendPass(
                 commandBuffer: commandBuffer,
                 destinationTexture: blendedTexture,
-                previousArtworkTexture: context.sourceTextureState.texture,
-                currentArtworkTexture: context.destinationTextureState.texture,
+                previousArtworkTexture: context.sourceTexture,
+                currentArtworkTexture: context.destinationTexture,
                 uniforms: uniforms
             ), encodeRotationPass(
                 commandBuffer: commandBuffer,
@@ -282,8 +266,7 @@ extension AppleMusicLyrics {
                 saturation: environment.saturation,
                 whiteMix: configuration.whiteMix,
                 darken: configuration.darken(isDarkAppearance: context.isDarkAppearance),
-                spectrum: .zero,
-                colorGrading: NowPlayingColorGradingUniforms(configuration.colorGrading)
+                spectrum: context.spectrum
             )
         }
 

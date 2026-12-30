@@ -1,0 +1,8 @@
+// Copy this file to LyricFever/amplitudeKey.swift (which is git-ignored) and put your own
+// Amplitude API key in it:
+//
+//     cp amplitudeKey.swift.example LyricFever/amplitudeKey.swift
+//
+// Analytics events are only sent to whichever project this key belongs to, so any key works for
+// local builds; leave the placeholder to send events nowhere useful.
+let amplitudeKey = "YOUR_AMPLITUDE_API_KEY"
