@@ -24,7 +24,11 @@ struct LyricLineFocus {
     var linesAway: Int
     var isLast: Bool
 
-    init(index: Int, current: Int?, singing: Set<Int> = [], count: Int) {
+    /// The line just sung, which blurs along with the scroll that carries it up.
+    var isOutgoing: Bool
+
+    /// `keepsPrevious` (the portrait layout) keeps the line just before the current one on screen.
+    init(index: Int, current: Int?, singing: Set<Int> = [], count: Int, keepsPrevious: Bool = false) {
         // An earlier line still finishing its words is as much in focus as the current one.
         let inFocus = index == current || singing.contains(index)
         if inFocus {
@@ -38,6 +42,12 @@ struct LyricLineFocus {
         // when line 0 becomes current.
         linesAway = inFocus ? 0 : abs(index - (current ?? -1))
         isLast = index == count - 1
+        isOutgoing = !inFocus && current.map { index == $0 - 1 } == true
+        if keepsPrevious, isOutgoing {
+            // Dimmed like an upcoming line, and blurred well past the next lyric.
+            position = .upcoming
+            linesAway = 3
+        }
     }
 }
 
@@ -79,9 +89,10 @@ final class LyricCellView: NSView {
     // MARK: Content
 
     func show(_ content: LyricLineContent, style: LyricsStyle) {
-        guard content != self.content else { return }
+        guard content != self.content || style.scale != self.style.scale else { return }
         // Showing or hiding a translation leaves the lyric, and its word highlight, alone.
         let lyricChanged = content.text != self.content.text || content.words != self.content.words
+            || style.scale != self.style.scale
         self.content = content
         self.style = style
         measured = nil
@@ -102,7 +113,7 @@ final class LyricCellView: NSView {
 
     // MARK: Focus
 
-    /// `animated` is false when the line should simply appear as it is (new song). The
+    /// `animated` is false when the line should simply appear as it is (new song, resize). The
     /// current line still fades and sharpens then, so the first reveal is visible.
     func focus(_ focus: LyricLineFocus, animated: Bool, songTime: TimeInterval) {
         let becomesCurrent = focus.position == .current
@@ -137,7 +148,8 @@ final class LyricCellView: NSView {
             alphaValue = opacity
         }
         if let layer {
-            LyricAnimations.blur(layer, from: previousRadius, to: radius, animated: animates)
+            LyricAnimations.blur(layer, from: previousRadius, to: radius, animated: animates,
+                                 withScroll: focus.isOutgoing)
         }
     }
 
@@ -191,6 +203,27 @@ final class LyricCellView: NSView {
     /// translation leaves the lyric where it is and only moves what is below it.
     var anchorMidY: CGFloat { (lyricLabel.frame.maxY + style.linePadding) / 2 }
 
+    /// The top of the line's last row of text (its translation if it has one, else the lyric). The
+    /// portrait layout keeps only this row of the previous lyric on screen: how tall a lyric is
+    /// isn't known (it wraps, and may carry a translation), so it shows one row of it.
+    var lastRowTop: CGFloat {
+        let label = content.translation == nil ? lyricLabel : translationLabel
+        let font = content.translation == nil ? style.lyricFont : style.translationFont
+        let row = Self.rowHeight(of: font)
+        let height = LyricTextMeasure.labelHeight(label.stringValue, font: font, width: label.frame.width)
+        return label.frame.minY + CGFloat(max(1, Int((height / row).rounded())) - 1) * row
+    }
+
+    private static func rowHeight(of font: NSFont) -> CGFloat {
+        LyricTextMeasure.labelHeight("Ag", font: font, width: 10_000)
+    }
+
+    /// How far a line's top sits below the top of the previous lyric's last row: that row and the
+    /// padding under it.
+    static func portraitRowLead(style: LyricsStyle) -> CGFloat {
+        style.linePadding + 2 + rowHeight(of: style.lyricFont)
+    }
+
     // MARK: Translation tuck / untuck
 
     /// The translation as it was before a refresh, to animate it away if the refresh removes it.
@@ -209,7 +242,7 @@ final class LyricCellView: NSView {
         if old == nil, content.translation != nil {
             translationLabel.wantsLayer = true
             if let layer = translationLabel.layer {
-                LyricAnimations.appear(layer)
+                LyricAnimations.appear(layer, scale: style.scale)
             }
         } else if let old, content.translation == nil {
             let ghost = NSTextField(labelWithString: old.text)
@@ -222,7 +255,7 @@ final class LyricCellView: NSView {
             // Behind the lyric, so it reads as tucking into it.
             addSubview(ghost, positioned: .below, relativeTo: lyricLabel)
             guard let layer = ghost.layer else { ghost.removeFromSuperview(); return }
-            LyricAnimations.disappear(layer, opacity: style.translationOpacity) { [weak ghost] in
+            LyricAnimations.disappear(layer, opacity: style.translationOpacity, scale: style.scale) { [weak ghost] in
                 ghost?.removeFromSuperview()
             }
             ghost.alphaValue = 0   // model value: stays invisible if the animation is ever dropped
