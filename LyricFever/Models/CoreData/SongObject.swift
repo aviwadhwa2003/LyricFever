@@ -15,10 +15,11 @@ public class SongObject: NSManagedObject {
         case lines, language, syncType
     }
     
-    convenience init(from LocalLyrics: [LyricLine], with context: NSManagedObjectContext, trackID: String, trackName: String) {
+    convenience init(from LocalLyrics: [LyricLine], with context: NSManagedObjectContext, trackID: String, trackName: String, provider: String? = nil) {
         self.init(context: context)
         self.id = trackID
         self.title = trackName
+        self.provider = provider?.replacingOccurrences(of: " Lyric Provider", with: "")
         self.downloadDate = Date.now
         self.language = ""
         if !LocalLyrics.isEmpty {
