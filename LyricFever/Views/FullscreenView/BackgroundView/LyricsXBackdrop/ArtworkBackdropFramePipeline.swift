@@ -14,8 +14,8 @@ extension AppleMusicLyrics {
     /// Everything a backdrop pipeline needs to know about the frame it is
     /// about to encode. The renderer fills this in once per `draw(in:)`.
     struct ArtworkBackdropFrameContext {
-        let sourceTextureState: ArtworkBackdropTextureState
-        let destinationTextureState: ArtworkBackdropTextureState
+        let sourceTexture: MTLTexture
+        let destinationTexture: MTLTexture
         /// Linear 0...1 progress of the artwork crossfade; a pipeline applies
         /// its own timing curve on top.
         let transitionProgress: Float
@@ -25,6 +25,9 @@ extension AppleMusicLyrics {
         let drawableSize: CGSize
         let backingScaleFactor: CGFloat
         let isDarkAppearance: Bool
+        /// Audio levels, roughly 0...1: `x` and `y` swell the artwork copies, `x` also adds contrast
+        /// and `z` adds saturation. All zero leaves the backdrop unaffected by the audio.
+        let spectrum: SIMD4<Float>
     }
 
     enum ArtworkBackdropResourcePreparation {
@@ -45,7 +48,7 @@ extension AppleMusicLyrics {
         /// display's own space without colour matching.
         var drawableColorSpace: CGColorSpace? { get }
         var clearColor: MTLClearColor { get }
-        var fallbackTextureState: ArtworkBackdropTextureState { get }
+        var fallbackTexture: MTLTexture { get }
         var artworkTransitionDuration: TimeInterval { get }
 
         func drawableSizeWillChange(_ drawableSize: CGSize)

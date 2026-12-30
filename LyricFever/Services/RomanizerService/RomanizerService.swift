@@ -48,43 +48,26 @@ class RomanizerService {
     }
 
 
-    static func generateMainlandTransliteration(_ lyric: LyricLine) -> String? {
-        do {
-            let converter = try ChineseConverter(options: [.simplify])
-            return converter.convert(lyric.words)
-        } catch {
-            print("RomanizerService: MainlandTransliteration error: \(error)")
-            return nil
+    // SwiftyOpenCC never frees a converter or its dictionaries, so releasing one saves no memory
+    // and creating another loads them again. Keep one per style.
+    @MainActor private static var chineseConverters: [ChineseConversion: ChineseConverter] = [:]
+
+    @MainActor static func generateChineseConversion(_ lyrics: [LyricLine], to style: ChineseConversion) -> [String] {
+        let options: ChineseConverter.Options
+        switch style {
+            case .none: return []
+            case .simplified: options = [.simplify]
+            case .traditionalNeutral: options = [.traditionalize]
+            case .traditionalTaiwan: options = [.traditionalize, .twStandard, .twIdiom]
+            case .traditionalHK: options = [.traditionalize, .hkStandard]
         }
-    }
-    
-    static func generateTraditionalNeutralTransliteration(_ lyric: LyricLine) -> String? {
         do {
-            let converter = try ChineseConverter(options: [.traditionalize])
-            return converter.convert(lyric.words)
+            let converter = try chineseConverters[style] ?? ChineseConverter(options: options)
+            chineseConverters[style] = converter
+            return lyrics.map { converter.convert($0.words) }
         } catch {
-            print("RomanizerService: MainlandTransliteration error: \(error)")
-            return nil
-        }
-    }
-    
-    static func generateHongKongTransliteration(_ lyric: LyricLine) -> String? {
-        do {
-            let converter = try ChineseConverter(options: [.traditionalize, .hkStandard])
-            return converter.convert(lyric.words)
-        } catch {
-            print("RomanizerService: HongKongTransliteration error: \(error)")
-            return nil
-        }
-    }
-    
-    static func generateTaiwanTransliteration(_ lyric: LyricLine) -> String? {
-        do {
-            let converter = try ChineseConverter(options: [.traditionalize, .twStandard, .twIdiom])
-            return converter.convert(lyric.words)
-        } catch {
-            print("RomanizerService: TaiwanTransliteration error: \(error)")
-            return nil
+            print("RomanizerService: Chinese conversion error: \(error)")
+            return []
         }
     }
 }

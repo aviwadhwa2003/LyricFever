@@ -35,9 +35,6 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
     final class WindowView: NSView {
         var onControlsCenterY: (CGFloat) -> Void = { _ in }
         private var observers: [NSObjectProtocol] = []
-        /// True from the start of the move into full screen until the window has left it again.
-        private var isInFullScreen = false
-
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             observers.forEach(NotificationCenter.default.removeObserver)
@@ -55,6 +52,17 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
                     self.ensureFullScreenCapable(window)
                 }
             })
+            // In full screen AppKit moves the toolbar into a window of its own, with an opaque backing that
+            // toolbarBackgroundVisibility doesn't reach. There's no API for it, so hide that view; if AppKit
+            // renames either class, the black bar simply comes back.
+            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: .main) { notification in
+                MainActor.assumeIsolated {
+                    guard let toolbarWindow = notification.object as? NSWindow,
+                          toolbarWindow.className == "NSToolbarFullScreenWindow",
+                          let frameView = toolbarWindow.contentView?.superview else { return }
+                    Self.hideToolbarBacking(in: frameView)
+                }
+            })
             observers += [NSWindow.didBecomeKeyNotification, NSWindow.didResizeNotification]
                 .map { name in
                     NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
@@ -64,19 +72,9 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
                         }
                     }
                 }
-            // Full screen only auto-hides the titlebar when the window has no toolbar, so the
-            // toolbar (see apply) is dropped on the way in and restored on the way out.
-            observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
-                MainActor.assumeIsolated {
-                    guard let self, let window else { return }
-                    self.isInFullScreen = true
-                    window.toolbar = nil
-                }
-            })
             observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                 MainActor.assumeIsolated {
                     guard let self, let window else { return }
-                    self.isInFullScreen = false
                     self.apply(to: window)
                     DispatchQueue.main.async { self.measureControls(in: window) }
                 }
@@ -84,6 +82,15 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
             DispatchQueue.main.async { [weak self, weak window] in
                 guard let self, let window else { return }
                 self.measureControls(in: window)
+            }
+        }
+
+        private static func hideToolbarBacking(in view: NSView) {
+            if view.className == "NSTitlebarBackgroundView" {
+                // Alpha, not isHidden: AppKit un-hides the view partway into full screen, which flashed black.
+                view.alphaValue = 0
+            } else {
+                view.subviews.forEach(hideToolbarBacking)
             }
         }
 
@@ -95,20 +102,16 @@ struct FullscreenWindowConfigurator: NSViewRepresentable {
 
         private func apply(to window: NSWindow) {
             ensureFullScreenCapable(window)
+            // Cleared while the view is still in this window, so it is already clear when it moves to the
+            // full-screen toolbar window.
+            if let frameView = window.contentView?.superview { Self.hideToolbarBacking(in: frameView) }
             window.styleMask.formUnion([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.titlebarSeparatorStyle = .none
-            // An empty unified toolbar is what gives a titled window the full-height titlebar,
-            // with larger, vertically centred traffic lights and the larger corner radius.
-            if !isInFullScreen, window.toolbar == nil {
-                window.toolbar = NSToolbar()
-                window.toolbarStyle = .unified
-                DispatchQueue.main.async { [weak self, weak window] in
-                    guard let self, let window else { return }
-                    self.measureControls(in: window)
-                }
-            }
+            // With the toolbar (see FullscreenView), this gives the full-height titlebar, with larger,
+            // vertically centred traffic lights and the larger corner radius.
+            window.toolbarStyle = .unified
             measureControls(in: window)
         }
 
@@ -144,9 +147,38 @@ enum MusicType {
 
 @main
 struct LyricFever: App {
-    @State var viewmodel = ViewModel.shared
+    @State var viewmodel: ViewModel
     @Environment(\.openWindow) var openWindow
     @Environment(\.openURL) var openURL
+    
+    init() {
+        // Must run before anything reads UserDefaults or opens the CoreData store
+        SandboxMigration.runIfNeeded()
+        _viewmodel = State(initialValue: ViewModel.shared)
+    }
+    
+    private func fetchArtwork() async -> NSImage? {
+        if let artwork = await viewmodel.currentPlayerInstance.artworkImage {
+            print("Artwork Fetch Service: Fetched from player")
+            return artwork
+        }
+        // Spotify has no artwork URL for local files, so read the file's embedded cover art
+        if let trackID = viewmodel.currentlyPlaying, trackID.count != 22,
+           let trackName = viewmodel.currentlyPlayingName,
+           let artistName = viewmodel.currentlyPlayingArtist,
+           let artwork = await SpotifyLocalFileArtworkService.artworkImage(trackName: trackName, artistName: artistName, albumName: viewmodel.currentAlbumName) {
+            print("Artwork Fetch Service: Fetched from local file's embedded artwork")
+            return artwork
+        }
+        if let artistName = viewmodel.currentlyPlayingArtist,
+           let albumName = viewmodel.currentAlbumName,
+           let mbid = await MusicBrainzArtworkService.findMbid(albumName: albumName, artistName: artistName) {
+            print("Artwork Fetch Service: MusicBrainz Success")
+            return await MusicBrainzArtworkService.artworkImage(for: mbid)
+        }
+        print("Artwork Fetch Service: couldn't grab mbid image nor player image")
+        return nil
+    }
     
     var body: some Scene {
         MenuBarExtra {
@@ -167,17 +199,18 @@ struct LyricFever: App {
                     return
                 }
                 print("Artwork Fetch Service:Fetching new artwork image for currentlyPlaying change")
-                if let artworkImage = await viewmodel.currentPlayerInstance.artworkImage {
-                    print("Artwork Fetch Service: Fetched from player")
-                    viewmodel.artworkImage = artworkImage
-                } else if let artistName = viewmodel.currentlyPlayingArtist, let currentAlbumName = viewmodel.currentAlbumName {
-                    if let mbid = await MusicBrainzArtworkService.findMbid(albumName: currentAlbumName, artistName: artistName) {
-                        print("Artwork Fetch Service: MusicBrainz Success")
-                        viewmodel.artworkImage = await MusicBrainzArtworkService.artworkImage(for: mbid)
-                    }
-                } else {
-                    print("Artwork Fetch Service: couldn't grab mbid image nor player image")
+                // A local file's artwork comes from slow lookups (its own tags, then MusicBrainz), during
+                // which the previous track's cover would stay on screen. Clear it straight away.
+                if let trackID = viewmodel.currentlyPlaying, trackID.count != 22 {
+                    viewmodel.artworkImage = nil
                 }
+                let artwork = await fetchArtwork()
+                // A newer track may have started while this was loading
+                guard !Task.isCancelled else {
+                    return
+                }
+                // Assign even when nil, so the previous track's artwork never sticks around
+                viewmodel.artworkImage = artwork
             }
             .task(id: viewmodel.userDefaultStorage.latestUpdateWindowShown) {
                 if viewmodel.userDefaultStorage.latestUpdateWindowShown < 33 {
@@ -284,12 +317,6 @@ struct LyricFever: App {
                     viewmodel.stopLyricUpdater()
                 }
             }
-            .task(id: viewmodel.currentlyPlayingAppleMusicPersistentID) {
-                if viewmodel.currentlyPlayingAppleMusicPersistentID != nil {
-                    print("Apple Music: calling Starter on new persistent ID")
-                    await viewmodel.appleMusicStarter()
-                }
-            }
             .onChange(of: viewmodel.currentlyPlaying) {
                 print("song change")
                 Task {
@@ -306,6 +333,8 @@ struct LyricFever: App {
                 .preferredColorScheme(.dark)
                 .environment(viewmodel)
                 .onAppear {
+                    // Already set when the app opened the window, but not if the Window menu did.
+                    viewmodel.fullscreen = true
                     viewmodel.userDefaultStorage.fullscreenWasOpen = true
                     Task { @MainActor in
                         // Opens as a regular window; the green button (or ⌃⌘F) makes it full screen.

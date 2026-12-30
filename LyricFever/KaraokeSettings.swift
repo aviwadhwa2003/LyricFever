@@ -73,7 +73,7 @@ struct KaraokeSettingsView: View {
                 karaokeUseAlbumColor = true
                 viewmodel.userDefaultStorage.karaokeShowMultilingual = true
                 viewmodel.userDefaultStorage.karaokeTransparency = 50
-                viewmodel.karaokeFont = NSFont.boldSystemFont(ofSize: 30)
+                viewmodel.karaokeFont = NSFont.systemFont(ofSize: 30, weight: .light)
 //                viewmodel.karaokeFontSize = 30
                 colorBinding.wrappedValue = Color(.sRGB, red: 0.98, green: 0.0, blue: 0.98)
                 
