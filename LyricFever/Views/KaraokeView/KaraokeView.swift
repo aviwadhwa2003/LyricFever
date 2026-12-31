@@ -88,7 +88,7 @@ struct KaraokeView: View {
             .padding(10)
             .padding(.horizontal, 10)
             .background {
-               currentAlbumArt
+               karaokeBackground
                .transition(.opacity)
                .opacity(karaokeTransparency/100)
            }
@@ -104,6 +104,22 @@ struct KaraokeView: View {
             }
             .multilineTextAlignment(.center)
             .frame(minWidth: 800, maxWidth: 800, minHeight: 100, maxHeight: 100, alignment: .center)
+    }
+    
+    /// The fullscreen view's artwork backdrop, or else the plain colour.
+    @ViewBuilder
+    var karaokeBackground: some View {
+        // Kept while the panel is faded out, so it is there the moment karaoke comes back: held still,
+        // it renders nothing in between. Turning karaoke mode off closes the panel, and drops it.
+        if karaokeUseAlbumColor, viewmodel.userDefaultStorage.karaoke, let artwork = viewmodel.artworkImage {
+            // One size whatever the line's, so the pill only crops it. The pill and this are both
+            // centred, so what shows through stays put as the pill grows and shrinks. Held still
+            // (never "playing"), so it only changes with the cover.
+            ArtworkBackgroundView(artwork: artwork, isPlaying: false)
+                .frame(width: 800, height: 200)
+        } else {
+            currentAlbumArt
+        }
     }
     
     var currentAlbumArt: Color {
