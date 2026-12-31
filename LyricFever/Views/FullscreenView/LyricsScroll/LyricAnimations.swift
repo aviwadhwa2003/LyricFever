@@ -29,6 +29,8 @@ enum LyricAnimations {
         animation.toValue = Float(opacity)
         animation.duration = focusFadeDuration
         animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        // Without this, a frame drawn before the animation begins shows the new opacity: a flash.
+        animation.fillMode = .backwards
         view.alphaValue = opacity
         layer.add(animation, forKey: "focusFade")
     }
@@ -56,6 +58,7 @@ enum LyricAnimations {
         animation.timingFunction = isSmallStep
             ? CAMediaTimingFunction(controlPoints: 0.33, 0, 0.2, 0.1)
             : CAMediaTimingFunction(name: .easeInEaseOut)
+        animation.fillMode = .backwards   // as for the fade
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak layer] in
             // Only if no later change is still using the filter.
@@ -79,22 +82,28 @@ enum LyricAnimations {
 
     // MARK: Scrolling
 
-    /// Moves a line from `offset` below its new place into it, with the spring traced off Apple
-    /// Music (damping ratio 0.9, settles in about 0.89s).
+    /// The spring traced off Apple Music for lyrics moving on (damping ratio 0.9, settles in
+    /// about 0.89s).
+    static func scrollSpring(keyPath: String? = nil) -> CASpringAnimation {
+        let spring = CASpringAnimation(keyPath: keyPath)
+        spring.mass = 1
+        spring.stiffness = 100
+        spring.damping = 18
+        spring.duration = spring.settlingDuration
+        return spring
+    }
+
+    /// Moves a line from `offset` below its new place into it.
     static func scroll(_ layer: CALayer, from offset: CGFloat, delay: CFTimeInterval) {
         // Start from where the line appears to be, so an interrupted scroll doesn't jump.
         let residual = (layer.presentation()?.value(forKeyPath: "transform.translation.y") as? CGFloat) ?? 0
         layer.removeAnimation(forKey: "scroll")
         layer.transform = CATransform3DIdentity
 
-        let animation = CASpringAnimation(keyPath: "transform.translation.y")
-        animation.mass = 1
-        animation.stiffness = 100
-        animation.damping = 18
+        let animation = scrollSpring(keyPath: "transform.translation.y")
         animation.fromValue = offset + residual
         animation.toValue = 0.0
         animation.beginTime = CACurrentMediaTime() + delay
-        animation.duration = animation.settlingDuration
         animation.fillMode = .backwards
         layer.add(animation, forKey: "scroll")
     }

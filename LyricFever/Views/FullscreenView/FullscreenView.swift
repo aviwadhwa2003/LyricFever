@@ -22,9 +22,9 @@ struct FullscreenView: View {
 
     // Button State
     @State var currentHover = HoverOptions.none
-    @State var timer = Timer
-            .publish(every: BackgroundView.animationDuration, on: .main, in: .common)
-            .autoconnect()
+//    @State var timer = Timer
+//            .publish(every: BackgroundView.animationDuration, on: .main, in: .common)
+//            .autoconnect()
     @State var points: ColorSpots = .init()
     @State var showSettingsPopover = false
 
@@ -242,7 +242,8 @@ struct FullscreenView: View {
                 romanizedLyrics:         viewmodel.romanizedLyrics,
                 chineseConversionLyrics: viewmodel.chineseConversionLyrics,
                 translatedLyric:         viewmodel.translatedLyric,
-                padding:                 padding
+                padding:                 padding,
+                onSelectLine:            { viewmodel.seek(toLine: $0) }
             )
             .mask(
                 // Plain [.clear, .black, .clear] only hits full opacity at the exact
@@ -290,7 +291,7 @@ struct FullscreenView: View {
             .animation(.easeInOut(duration: 0.25), value: viewmodel.canDisplayLyrics)
         }
         .background {
-            BackgroundView(colors: $gradient, timer: $timer, points: $points)
+//            BackgroundView(colors: $gradient, timer: $timer, points: $points)
         }
         .onAppear {
             if !viewmodel.userDefaultStorage.animateOnStartupFullscreen {

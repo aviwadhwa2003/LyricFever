@@ -95,20 +95,23 @@ final class LyricCellView: NSView {
 
     /// `animated` is false when the line should simply appear as it is (new song). The
     /// current line still fades and sharpens then, so the first reveal is visible.
-    func focus(_ focus: LyricLineFocus, animated: Bool) {
+    /// A page scroll keeps the lines it `passing` dimly visible, and `fades` any change of opacity.
+    /// `sharp` leaves out the blur, for reading while scrolling.
+    func focus(_ focus: LyricLineFocus, animated: Bool, passing: Bool = false, fades: Bool = false,
+               sharp: Bool = false) {
         let becomesCurrent = focus.position == .current
         let focusChanged = becomesCurrent != isCurrent
         isCurrent = becomesCurrent
 
-        let opacity: CGFloat = focus.isLast || focus.position == .past ? 0
+        let opacity: CGFloat = focus.isLast || (focus.position == .past && !passing) ? 0
             : becomesCurrent ? 1 : style.upcomingOpacity
-        let radius = style.blurRadius(linesAway: focus.linesAway)
+        let radius = sharp ? 0 : style.blurRadius(linesAway: focus.linesAway)
         let previousRadius = blurRadius
         blurRadius = radius
 
         let animates = animated || becomesCurrent
 
-        if animates && focusChanged {
+        if animates && (focusChanged || (fades && alphaValue != opacity)) {
             LyricAnimations.fade(self, to: opacity)
         } else if alphaValue != opacity || !animates {
             // An unchanged target leaves a fade in flight to finish.

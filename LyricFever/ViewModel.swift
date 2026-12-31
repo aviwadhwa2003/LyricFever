@@ -238,6 +238,7 @@ import MediaRemoteAdapter
     private var currentFetchTask: Task<[LyricLine], Error>?
     private var currentLyricsUpdaterTask: Task<Void,Error>?
     private var currentLyricsDriftFix: Task<Void,Error>?
+    private var seekRestartTask: Task<Void, Error>?
     var isFetching = false
     
     // Songs are translated to user locale
@@ -856,6 +857,26 @@ import MediaRemoteAdapter
         } while !Task.isCancelled
     }
     
+    #if os(macOS)
+    /// Moves playback to the start of a lyric line.
+    func seek(toLine index: Int) {
+        // Not the last line: the updater treats being on it as the end of the song.
+        guard index >= 0, index < currentlyPlayingLyrics.count - 1 else { return }
+        // Just inside the line, so a rounded position doesn't read as the line before.
+        let start = currentlyPlayingLyrics[index].startTimeMS + 10
+        stopLyricUpdater()
+        currentPlayerInstance.seek(to: start)
+        currentlyPlayingLyricsIndex = index
+        currentTime = CurrentTimeWithStoredDate(currentTime: start)
+        // Give the player a moment to report the new position before the updater reads it.
+        seekRestartTask?.cancel()
+        seekRestartTask = Task {
+            try await Task.sleep(for: .milliseconds(300))
+            startLyricUpdater()
+        }
+    }
+    #endif
+
     func startLyricUpdater() {
         currentLyricsUpdaterTask?.cancel()
         if !isPlaying || currentlyPlayingLyrics.isEmpty || mustUpdateUrgent {

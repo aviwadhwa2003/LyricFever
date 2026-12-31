@@ -17,12 +17,15 @@ struct LyricsNSScrollView: NSViewRepresentable {
     let chineseConversionLyrics: [String]
     let translatedLyric:         [String]
     let padding:                 CGFloat
+    /// A line was clicked.
+    var onSelectLine:            (Int) -> Void = { _ in }
 
     func makeNSView(context: Context) -> NonScrollableScrollView {
         NonScrollableScrollView()
     }
 
     func updateNSView(_ view: NonScrollableScrollView, context: Context) {
+        view.onSelectLine = onSelectLine
         view.apply(LyricsViewState(lyrics: lyrics, lines: lineContents(), currentIndex: currentIndex,
                                    showsTranslations: !translatedLyric.isEmpty, padding: padding))
     }
