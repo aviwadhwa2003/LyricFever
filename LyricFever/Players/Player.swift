@@ -34,6 +34,11 @@ protocol Player {
     func togglePlayback()
     func rewind()
     func forward()
+    #if os(macOS)
+    /// Moves playback to a position on the same scale as `currentTime`.
+    @MainActor
+    func seek(to time: TimeInterval)
+    #endif
     
     // fullscreen album art
     @MainActor

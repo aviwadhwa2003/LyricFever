@@ -33,6 +33,14 @@ class AppleMusicPlayer: Player {
         let viewmodel = ViewModel.shared
         return playerPosition * 1000 + (viewmodel.animatedDisplay ? 400 : 0) + (viewmodel.airplayDelay ?  -2000 : 0)
     }
+    @MainActor
+    func seek(to time: TimeInterval) {
+        // `currentTime` is the player's position plus the display offsets, so take those off.
+        guard let now = currentTime, let position = appleMusicScript?.playerPosition else { return }
+        let offset = now - position * 1000
+        appleMusicScript?.setPlayerPosition?(max(0, time - offset) / 1000)
+    }
+    
     var duration: Int? {
         guard let seconds = appleMusicScript?.currentTrack?.duration.map(Int.init) else {
             print("Apple Music Player: Couldn't fetch duration")

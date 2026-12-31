@@ -33,6 +33,14 @@ class SpotifyPlayer: @MainActor Player {
         return playerPosition * 1000 + (viewmodel.spotifyConnectDelay ? Double(viewmodel.userDefaultStorage.spotifyConnectDelayCount) : 0) + (viewmodel.animatedDisplay ? 400 : 0) + (viewmodel.airplayDelay ?  -2000 : 0)
     }
     
+    @MainActor
+    func seek(to time: TimeInterval) {
+        // `currentTime` is the player's position plus the display offsets, so take those off.
+        guard let now = currentTime, let position = spotifyScript?.playerPosition else { return }
+        let offset = now - position * 1000
+        spotifyScript?.setPlayerPosition?(max(0, time - offset) / 1000)
+    }
+    
     var duration: Int? {
         spotifyScript?.currentTrack?.duration
     }
