@@ -158,6 +158,8 @@ extension NonScrollableScrollView {
 
     @objc fileprivate func clipViewResized(_: Notification) {
         syncDocumentFrame()
+        // Lines rewrap at a new width, which moves the current one.
+        center(onLine: state.currentIndex ?? 0, animated: false)
     }
 
     /// Puts a line's lyric at the anchor. When `animated`, the lines travel there one after another.
