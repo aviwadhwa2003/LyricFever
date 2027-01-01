@@ -48,16 +48,11 @@ enum LyricAnimations {
             return
         }
 
-        // Apple Music's curve was traced on small steps only. The large jump when the first line
-        // becomes current looked dim for too long with it, so that uses a gentler one.
-        let isSmallStep = abs(radius - previous) <= 3
         let animation = CABasicAnimation(keyPath: "filters.CIGaussianBlur.inputRadius")
         animation.fromValue = previous
         animation.toValue = radius
-        animation.duration = isSmallStep ? 0.12 : 0.4
-        animation.timingFunction = isSmallStep
-            ? CAMediaTimingFunction(controlPoints: 0.33, 0, 0.2, 0.1)
-            : CAMediaTimingFunction(name: .easeInEaseOut)
+        animation.duration = 0.12
+        animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.33, 0, 0.2, 0.1)   // traced off Apple Music
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak layer] in
             // Only if no later change is still using the filter.
