@@ -31,6 +31,8 @@ enum LyricAnimations {
         animation.toValue = Float(opacity)
         animation.duration = focusFadeDuration
         animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        // Without this, a frame drawn before the animation begins shows the new opacity: a flash.
+        animation.fillMode = .backwards
         view.alphaValue = opacity
         layer.add(animation, forKey: "focusFade")
     }
@@ -57,6 +59,7 @@ enum LyricAnimations {
         animation.toValue = radius
         animation.duration = 0.12
         animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.33, 0, 0.2, 0.1)   // traced off Apple Music
+        animation.fillMode = .backwards   // as for the fade
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak layer] in
             // Only if no later change is still using the filter.
