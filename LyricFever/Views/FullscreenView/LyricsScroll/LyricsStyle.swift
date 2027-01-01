@@ -32,6 +32,6 @@ struct LyricsStyle {
     /// Where the middle of the current lyric sits, from the top of the pane (measured off Apple Music).
     let anchorFraction: CGFloat = 0.38
     /// How many lines either side of the current one move individually when the lyrics scroll.
-    let animatedNeighbours = 20
+    let animatedNeighbours = 10
 }
 #endif
