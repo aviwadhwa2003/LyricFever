@@ -133,7 +133,6 @@ struct FullscreenView: View {
             .popover(isPresented: $showSettingsPopover) {
                 @Bindable var viewmodel = viewmodel
                 VStack(spacing: 7) {
-                    Toggle("Blur surrounding lyrics", isOn: $viewmodel.userDefaultStorage.blurFullscreen)
                     Toggle("Animate on startup", isOn: $viewmodel.userDefaultStorage.animateOnStartupFullscreen)
                     Button("Reset to default") {
 
@@ -243,12 +242,25 @@ struct FullscreenView: View {
                 romanizedLyrics:         viewmodel.romanizedLyrics,
                 chineseConversionLyrics: viewmodel.chineseConversionLyrics,
                 translatedLyric:         viewmodel.translatedLyric,
-                blurFullscreen:          viewmodel.userDefaultStorage.blurFullscreen,
                 padding:                 padding
             )
             .mask(
+                // Plain [.clear, .black, .clear] only hits full opacity at the exact
+                // vertical midpoint -- everywhere else, including the active lyric's own
+                // anchor point (38% down, see LyricsStyle.anchorFraction), is already partway faded.
+                // Harmless for a single-line lyric (uniform dimming), but a wrapped
+                // multi-line active lyric spans real vertical range, so its earlier lines
+                // sit further from that one fully-opaque point than its last line and read
+                // visibly dimmer. Use a wide opaque plateau instead so the whole area a
+                // multi-line active lyric can occupy stays fully bright, fading only right
+                // at the panel's top/bottom edges.
                 LinearGradient(
-                    gradient: Gradient(colors: [.clear, .black, .clear]),
+                    gradient: Gradient(stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .black, location: 0.12),
+                        .init(color: .black, location: 0.88),
+                        .init(color: .clear, location: 1.0)
+                    ]),
                     startPoint: .top,
                     endPoint: .bottom
                 )
