@@ -40,11 +40,15 @@ enum LyricAnimations {
     /// Sets the layer's Gaussian blur, animating from `previous` if the radius changed.
     static func blur(_ layer: CALayer, from previous: CGFloat, to radius: CGFloat,
                      animated: Bool) {
-        let changes = animated && previous != radius
-        // A zero-radius filter stays installed while it animates, and is removed afterwards.
-        setBlur(layer, radius: radius, keepingZero: changes)
-        guard changes else {
+        // Most lines keep their radius, and already have the filter for it.
+        guard previous != radius else {
             if !animated { layer.removeAnimation(forKey: "blur") }
+            return
+        }
+        // A zero-radius filter stays installed while it animates, and is removed afterwards.
+        setBlur(layer, radius: radius, keepingZero: animated)
+        guard animated else {
+            layer.removeAnimation(forKey: "blur")
             return
         }
 
