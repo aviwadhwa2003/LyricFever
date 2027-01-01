@@ -19,7 +19,9 @@ struct LyricsNSScrollView: NSViewRepresentable {
     let padding:                 CGFloat
 
     func makeNSView(context: Context) -> NonScrollableScrollView {
-        NonScrollableScrollView()
+        let view = NonScrollableScrollView()
+        view.becomeCurrent()
+        return view
     }
 
     func updateNSView(_ view: NonScrollableScrollView, context: Context) {

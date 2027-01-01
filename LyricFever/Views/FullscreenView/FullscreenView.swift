@@ -157,6 +157,11 @@ struct FullscreenView: View {
         .font(.system(size: 12))
     }
 
+    /// Album art edge. The same with or without
+    /// lyrics: hiding them only glides the art and controls to the middle, as Apple Music does,
+    /// instead of also growing them.
+    var artworkSide: CGFloat { 550 }
+
     @ViewBuilder var albumArt: some View {
         VStack {
             Spacer()
@@ -166,13 +171,13 @@ struct FullscreenView: View {
                     .resizable()
                     .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
-                    .frame(width: viewmodel.canDisplayLyrics ? 550 : 700, height: viewmodel.canDisplayLyrics ? 550 : 700)
+                    .frame(width: artworkSide, height: artworkSide)
                 #else
                 Image(uiImage: artworkImage)
                     .resizable()
                     .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
-                    .frame(width: canDisplayLyrics ? 550 : 700, height: canDisplayLyrics ? 550 : 700)
+                    .frame(width: artworkSide, height: artworkSide)
                 #endif
             }
             else {
@@ -183,7 +188,7 @@ struct FullscreenView: View {
                     .background(.gray)
                     .clipShape(.rect(cornerRadii: .init(topLeading: 10, bottomLeading: 10, bottomTrailing: 10, topTrailing: 10)))
                     .shadow(radius: 5)
-                    .frame(width: viewmodel.canDisplayLyrics ? 550 : 650, height: viewmodel.canDisplayLyrics ? 550 : 650)
+                    .frame(width: artworkSide, height: artworkSide)
             }
             Group {
                 Text(verbatim: viewmodel.currentlyPlayingName ?? "")
@@ -230,8 +235,43 @@ struct FullscreenView: View {
         }
     }
 
+    /// The art and controls gliding to or from the middle: Apple Music's motion, measured from a recording,
+    /// is a strong ease-out (full speed at once, a long soft landing) over about a third of a second.
+    static let lyricsToggleAnimation = Animation.timingCurve(0.25, 0.6, 0.3, 1, duration: 0.34)
+
+    @ViewBuilder var noLyrics: some View {
+        VStack(spacing: 14) {
+            Text("No lyrics available")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.5))
+                .multilineTextAlignment(.center)
+            VStack(spacing: 8) {
+                Button("Mark Song as Instrumental") {
+                    viewmodel.markCurrentSongInstrumental()
+                }
+                .disabled(viewmodel.currentlyPlaying == nil)
+                // Looks like the button above either way; the words and a checkmark say it's marked.
+                Button {
+                    viewmodel.setCurrentAlbumInstrumental(!viewmodel.isCurrentAlbumInstrumental)
+                } label: {
+                    if viewmodel.isCurrentAlbumInstrumental {
+                        HStack(spacing: 6) {
+                            Text("Album Marked as Instrumental")
+                            Image(systemName: "checkmark")
+                        }
+                    } else {
+                        Text("Mark Album as Instrumental")
+                    }
+                }
+                .help(viewmodel.isCurrentAlbumInstrumental ? "Click to unmark this album" : "")
+                .disabled(viewmodel.currentAlbumInstrumentalKey == nil)
+            }
+            .controlSize(.large)
+        }
+    }
+
     @ViewBuilder func lyrics(padding: CGFloat) -> some View {
-        let lyricsEmpty = viewmodel.currentlyPlayingLyrics.isEmpty
+        let state = viewmodel.lyricsState
         ZStack {
             // Scroll view is always fully opaque so it can pre-position silently
             // while the ProgressView is covering it.
@@ -266,14 +306,32 @@ struct FullscreenView: View {
                 )
             )
             #endif
-            // ProgressView sits on top and fades out once lyrics are ready,
-            // revealing the already-positioned scroll view underneath.
-            if lyricsEmpty {
-                ProgressView()
-                    .transition(.opacity)
+            // Sits on top of the scroll view, which is already positioned underneath.
+            switch state {
+            case .displayed, .loading:
+                // Reading saved lyrics is too quick for a spinner to be worth showing.
+                EmptyView()
+            case .searching(let provider):
+                searching(provider: provider)
+            case .notFound:
+                // Like Apple Music: a plain line, with the instrumental choices under it.
+                noLyrics
+                    .transition(.identity)
             }
         }
-        .animation(.easeOut(duration: 0.6), value: lyricsEmpty)
+        // Only the reveal of the lyrics is animated: the spinner fades away over them.
+        .animation(.easeOut(duration: 0.6), value: state == .displayed)
+    }
+
+    func searching(provider: String?) -> some View {
+        VStack(spacing: 10) {
+            ProgressView()
+            // Keeps its height while empty, so the spinner doesn't move when the name arrives.
+            Text(provider.map { "Searching \($0)…" } ?? " ")
+                .font(.callout)
+                .foregroundStyle(.white.opacity(0.5))
+        }
+        .transition(.opacity)
     }
 
     var body: some View {
@@ -284,10 +342,20 @@ struct FullscreenView: View {
                 if viewmodel.canDisplayLyrics {
                     lyrics(padding: 0.5*(geo.size.height))
                         .frame(minWidth: 0.50*(geo.size.width), maxWidth: 0.50*(geo.size.width))
-                        .transition(.opacity)
+                        // The lyrics recede as they hide (Apple Music blurs and dims them) and come
+                        // back once the art has mostly arrived.
+                        .transition(.asymmetric(
+                            insertion: .modifier(active: LyricsRecede(receded: true), identity: LyricsRecede(receded: false))
+                                .animation(.timingCurve(0.25, 0.6, 0.3, 1, duration: 0.35).delay(0.1)),
+                            removal: .modifier(active: LyricsRecede(receded: true), identity: LyricsRecede(receded: false))
+                                .animation(.easeInOut(duration: 0.2).delay(0.02))))
                 }
             }
-            .animation(.easeInOut(duration: 0.25), value: viewmodel.canDisplayLyrics)
+            .animation(Self.lyricsToggleAnimation, value: viewmodel.canDisplayLyrics)
+            // The shrink that goes with the lyrics' blur and fade.
+            .onChange(of: viewmodel.showLyrics) { _, shows in
+                NonScrollableScrollView.current?.recede(hiding: !shows)
+            }
         }
         .background {
             BackgroundView(colors: $gradient, timer: $timer, points: $points)
@@ -335,5 +403,18 @@ struct FullscreenView: View {
         let modifiedColor = UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: alpha)
         return Color(modifiedColor)
     #endif
+    }
+}
+
+/// How the lyrics look while they are on their way out or in: soft and dim, as if receding into the
+/// screen. Deliberately no scale: animating a scale on the lyrics view makes the render server
+/// rasterise every glyph again at each new size, every frame, which dropped a third of the frames
+/// of the art's glide. Blur and opacity are cheap.
+struct LyricsRecede: ViewModifier {
+    let receded: Bool
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: receded ? 14 : 0)
+            .opacity(receded ? 0 : 1)
     }
 }
