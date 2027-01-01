@@ -15,6 +15,8 @@ enum LyricAnimations {
     /// Lines start this far apart when the lyrics scroll (measured off Apple Music).
     private static let staggerPerLine = 0.04
 
+    // stagger delay is minimum 0, and maximum 0.3, dependent on how ahead the current lyric line is
+    // "behind" in terms of the ui, "ahead" in terms of index
     static func staggerDelay(linesBehind: Int) -> CFTimeInterval {
         min(Double(max(0, linesBehind)) * staggerPerLine, maximumDelay)
     }
