@@ -18,7 +18,6 @@ struct LyricsStyle {
     var translationGap: CGFloat { 3 }
     /// Space left free to the right of the column.
     var trailingInset: CGFloat { 50 }
-    var minimumLineHeight: CGFloat { 50 }
 
     let upcomingOpacity: CGFloat = 0.35
     /// Applied on top of the line's opacity, so a translation is clearly secondary to its lyric.

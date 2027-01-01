@@ -46,8 +46,9 @@ final class LyricCellView: NSView {
     private var style: LyricsStyle
     private var isCurrent = false
     private var blurRadius: CGFloat = 0
-    /// Measuring text is costly, and each height is asked for several times per update.
-    private var measured: (width: CGFloat, height: CGFloat)?
+    /// The two texts' heights in a line of some width. Measuring is costly, and they are asked for
+    /// several times per update.
+    private var measured: (width: CGFloat, lyric: CGFloat, translation: CGFloat)?
 
     override var isFlipped: Bool { true }
 
@@ -121,18 +122,26 @@ final class LyricCellView: NSView {
     // MARK: Layout
 
     func height(forWidth width: CGFloat) -> CGFloat {
-        if let measured, measured.width == width { return measured.height }
-        let textWidth = width - 2 * style.linePadding
-        guard textWidth > 0 else { return 2 * style.linePadding + style.minimumLineHeight }
-        var height = LyricTextMeasure.height(content.text, font: style.lyricFont, width: textWidth)
-            + 2 * style.linePadding
-        if let translation = content.translation {
-            height += style.translationGap
-                + LyricTextMeasure.height(translation, font: style.translationFont, width: textWidth)
+        let text = textHeights(forWidth: width)
+        var height = text.lyric + 2 * style.linePadding
+        if content.translation != nil {
+            height += style.translationGap + text.translation
         }
-        height = max(height, style.minimumLineHeight)
-        measured = (width, height)
         return height
+    }
+
+    /// How tall each label says its text is, in a line this wide. No translation counts as 0.
+    private func textHeights(forWidth width: CGFloat) -> (lyric: CGFloat, translation: CGFloat) {
+        if let measured, measured.width == width { return (measured.lyric, measured.translation) }
+        let textWidth = width - 2 * style.linePadding
+        guard textWidth > 0 else { return (0, 0) }
+        func fitted(_ label: NSTextField) -> CGFloat {
+            label.sizeThatFits(NSSize(width: textWidth, height: .greatestFiniteMagnitude)).height
+        }
+        let lyric = fitted(lyricLabel)
+        let translation = content.translation == nil ? 0 : fitted(translationLabel)
+        measured = (width, lyric, translation)
+        return (lyric, translation)
     }
 
     override func resizeSubviews(withOldSize _: NSSize) {
@@ -142,18 +151,21 @@ final class LyricCellView: NSView {
     private func layoutLabels() {
         let width = bounds.width - 2 * style.linePadding
         guard width > 0 else { return }
-        let lyricHeight = LyricTextMeasure.height(content.text, font: style.lyricFont, width: width)
-        lyricLabel.frame = NSRect(x: style.linePadding, y: style.linePadding, width: width, height: lyricHeight)
+        let text = textHeights(forWidth: bounds.width)
+        // Some scripts draw marks a few points below the height a label asks for, so each frame gets
+        // spare room. Text starts at the top of its frame, so this moves nothing.
+        lyricLabel.frame = NSRect(x: style.linePadding, y: style.linePadding,
+                                  width: width, height: text.lyric + style.linePadding)
 
-        guard let translation = content.translation else { return }
+        guard content.translation != nil else { return }
         translationLabel.frame = NSRect(
-            x: style.linePadding, y: lyricLabel.frame.maxY + style.translationGap, width: width,
-            height: LyricTextMeasure.height(translation, font: style.translationFont, width: width))
+            x: style.linePadding, y: style.linePadding + text.lyric + style.translationGap,
+            width: width, height: text.translation + style.linePadding)
     }
 
     /// Vertical centre of the lyric itself. The line is anchored by this, so showing or hiding a
     /// translation leaves the lyric where it is and only moves what is below it.
-    var anchorMidY: CGFloat { (lyricLabel.frame.maxY + style.linePadding) / 2 }
+    var anchorMidY: CGFloat { style.linePadding + (measured?.lyric ?? 0) / 2 }
 
     // MARK: Translation tuck / untuck
 
