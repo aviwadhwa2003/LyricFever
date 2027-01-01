@@ -100,7 +100,7 @@ extension NonScrollableScrollView {
             let animated = !newSong && !started
             for (i, (line, content)) in zip(lyricsView.lines, new.lines).enumerated() {
                 line.show(content, style: style)
-                line.focus(LyricLineFocus(index: i, current: new.currentIndex, count: new.lines.count),
+                line.focus(LyricLineFocus(index: i, current: new.currentIndex),
                            animated: animated)
             }
             lyricsView.needsLayout = true

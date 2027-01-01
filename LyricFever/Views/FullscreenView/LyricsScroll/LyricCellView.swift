@@ -21,9 +21,8 @@ struct LyricLineFocus {
     var position: Position
     /// Lines between this one and the current one (or the start, before the first line).
     var linesAway: Int
-    var isLast: Bool
 
-    init(index: Int, current: Int?, count: Int) {
+    init(index: Int, current: Int?) {
         if index == current {
             position = .current
         } else if let current, index < current {
@@ -34,7 +33,6 @@ struct LyricLineFocus {
         // Before the first line, blur ramps as if a line above it were current, so nothing jumps
         // when line 0 becomes current.
         linesAway = abs(index - (current ?? -1))
-        isLast = index == count - 1
     }
 }
 
@@ -100,7 +98,7 @@ final class LyricCellView: NSView {
         let focusChanged = becomesCurrent != isCurrent
         isCurrent = becomesCurrent
 
-        let opacity: CGFloat = focus.isLast || focus.position == .past ? 0
+        let opacity: CGFloat = focus.position == .past ? 0
             : becomesCurrent ? 1 : style.upcomingOpacity
         let radius = style.blurRadius(linesAway: focus.linesAway)
         let previousRadius = blurRadius
