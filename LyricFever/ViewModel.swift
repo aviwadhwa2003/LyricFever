@@ -26,6 +26,8 @@ import MediaRemoteAdapter
     // Apple Music Tahoe broken AppleScript workaround
     let musicController = MediaController(bundleIdentifiers: ["com.apple.Music"])
 //    var appleMusicUniqueIdentifier: String?
+    // Spotify posts no PlaybackStateChanged on a seek or same-song restart; MediaRemote reports both
+    let spotifyMediaController = MediaController(bundleIdentifiers: ["com.spotify.client"])
 
     var currentlyPlaying: String?
     
@@ -70,6 +72,46 @@ import MediaRemoteAdapter
             // This will only be called for Apple Music events
         }
         musicController.startListening()
+    }
+    
+    private func initSpotifySeekListener() {
+        spotifyMediaController.onTrackInfoReceived = { data, _ in
+            let title = data?.title
+            Task { @MainActor in
+                // A different title is a track change, which PlaybackStateChanged handles
+                guard self.currentPlayer == .spotify, title != nil, title == self.currentlyPlayingName else {
+                    return
+                }
+                self.resyncToSpotifyPosition()
+            }
+        }
+        spotifyMediaController.startListening()
+    }
+    
+    // Doesn't go through startLyricUpdater(): with no current line that runs the drift fix, whose
+    // play() would cause another media event and loop until the first line.
+    private func resyncToSpotifyPosition() {
+        guard let position = currentPlayerInstance.currentTime else { return }
+        currentTime = CurrentTimeWithStoredDate(currentTime: position)
+        // The updater drops the track once it passes the last line, so pick it up again on a rewind
+        if currentlyPlaying == nil {
+            currentlyPlaying = spotifyPlayer.trackID
+            return
+        }
+        guard !currentlyPlayingLyrics.isEmpty else { return }
+        let nextIndex = currentlyPlayingLyrics.firstIndex(where: { $0.startTimeMS > position }) ?? currentlyPlayingLyrics.count
+        currentlyPlayingLyricsIndex = nextIndex > 0 ? nextIndex - 1 : nil
+        print("Spotify media event at \(position), current line: \(String(describing: currentlyPlayingLyricsIndex))")
+        currentLyricsUpdaterTask?.cancel()
+        // Past the last line there is nothing left to wait for
+        guard isPlaying, showLyrics, userDefaultStorage.hasOnboarded, !mustUpdateUrgent, nextIndex < currentlyPlayingLyrics.count else { return }
+        currentLyricsUpdaterTask = Task {
+            do {
+                try await lyricUpdater()
+            } catch {
+                print("lyrics were canceled \(error)")
+            }
+        }
     }
     
     // The lyric updater only reassigns `currentTime` when it actually checks (e.g. advancing
@@ -345,6 +387,7 @@ import MediaRemoteAdapter
         coreDataContainer = NSPersistentContainer(name: "Lyrics")
         
         initAppleMusicWorkaround()
+        initSpotifySeekListener()
         
         coreDataContainer.loadPersistentStores { description, error in
             if let error = error {
