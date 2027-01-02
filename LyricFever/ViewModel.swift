@@ -460,6 +460,7 @@ import MediaRemoteAdapter
         guard let currentlyPlaying, let currentlyPlayingName else {
             return NetworkFetchReturn(lyrics: [])
         }
+        let durationMS = duration
         for networkLyricProvider in allNetworkLyricProviders {
             // The fetch can be cancelled mid-search (e.g. the song or album was just marked instrumental)
             if Task.isCancelled {
@@ -468,7 +469,7 @@ import MediaRemoteAdapter
             }
             do {
                 print("FetchAllNetworkLyrics: fetching from \(networkLyricProvider.providerName)")
-                let lyrics = try await networkLyricProvider.fetchNetworkLyrics(trackName: currentlyPlayingName, trackID: currentlyPlaying, currentlyPlayingArtist: currentlyPlayingArtist, currentAlbumName: currentAlbumName)
+                let lyrics = try await networkLyricProvider.fetchNetworkLyrics(trackName: currentlyPlayingName, trackID: currentlyPlaying, currentlyPlayingArtist: currentlyPlayingArtist, currentAlbumName: currentAlbumName, durationMS: durationMS)
                 // Don't save lyrics for a search that was cancelled while the provider was answering
                 if Task.isCancelled {
                     print("FetchAllNetworkLyrics: cancelled, discarding the result from \(networkLyricProvider.providerName)")

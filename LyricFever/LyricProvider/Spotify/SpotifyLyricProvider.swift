@@ -171,14 +171,20 @@ class SpotifyLyricProvider: LyricProvider {
 //    }
 
     @MainActor
-    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String? = nil, currentAlbumName: String? = nil ) async throws -> NetworkFetchReturn {
+    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String? = nil, currentAlbumName: String? = nil, durationMS: Int? = nil) async throws -> NetworkFetchReturn {
 //        try? await Task.sleep(for: .seconds(2))
         var trackID = trackID
         #if os(macOS)
         // Apple Music songs have no Spotify ID, so find the same song on Spotify
         if trackID.count != 22, ViewModel.shared.currentPlayer == .appleMusic, let currentlyPlayingArtist {
             let found = try await searchForTracks(artist: currentlyPlayingArtist, track: trackName)
-            guard let match = found.firstMatch(durationMS: ViewModel.shared.currentDuration) else {
+            let song = PlayingSong(trackName: trackName, artistName: currentlyPlayingArtist,
+                                   albumName: currentAlbumName ?? "", durationMS: durationMS)
+            let matches = song.ranked(found) { item in
+                song.score(title: item.name, artist: item.artists.joined(separator: ", "),
+                           album: item.albumName, durationMS: item.durationMS)
+            }
+            guard let match = matches.first else {
                 return NetworkFetchReturn(lyrics: [])
             }
             trackID = match.id

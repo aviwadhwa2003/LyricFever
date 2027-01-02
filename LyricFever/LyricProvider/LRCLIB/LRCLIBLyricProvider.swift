@@ -20,16 +20,22 @@ class LRCLIBLyricProvider: LyricProvider {
         LRCLIBUserAgentSession = URLSession(configuration: LRCLIBUserAgentConfig)
     }
     
-    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {
+    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?, durationMS: Int?) async throws -> NetworkFetchReturn {
         guard let currentlyPlayingArtist, let currentAlbumName else {
             print("artist or album missing")
             return NetworkFetchReturn(lyrics: [])
         }
-        guard let url = makeComponents(path: "/api/get", items: [
+        let song = PlayingSong(trackName: trackName, artistName: currentlyPlayingArtist,
+                               albumName: currentAlbumName, durationMS: durationMS)
+        var items = [
             URLQueryItem(name: "artist_name", value: currentlyPlayingArtist),
             URLQueryItem(name: "track_name", value: trackName),
             URLQueryItem(name: "album_name", value: currentAlbumName)
-        ]).url else {
+        ]
+        if let durationMS, durationMS > 0 {
+            items.append(URLQueryItem(name: "duration", value: String(durationMS / 1000)))
+        }
+        guard let url = makeComponents(path: "/api/get", items: items).url else {
             return NetworkFetchReturn(lyrics: [])
         }
         print("LRCLIB /api/get: \(url.absoluteString)")
@@ -46,6 +52,10 @@ class LRCLIBLyricProvider: LyricProvider {
             throw URLError(.badServerResponse)
         }
         let lrcLyrics = try JSONDecoder().decode(LRCLIBLyrics.self, from: urlResponseAndData.0)
+        guard song.score(title: lrcLyrics.trackName, artist: lrcLyrics.artistName, album: lrcLyrics.albumName,
+                         durationMS: Int(exactly: (lrcLyrics.duration * 1000).rounded())) != nil else {
+            return NetworkFetchReturn(lyrics: [])
+        }
         return NetworkFetchReturn(lyrics: lrcLyrics.lyrics)
     }
     
