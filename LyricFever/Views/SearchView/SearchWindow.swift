@@ -14,6 +14,7 @@ struct SearchWindow: View {
     @State var artistName: String = ""
     @State private var searchResults: [SongResult] = []
     @State var isFetching = false
+    @State private var searchTarget: String?
     @State private var selectedLyric: UUID? = nil
     @State private var lyricsAreApplied: Bool = false
     @State private var searchTask: Task<Void, Never>? = nil
@@ -62,29 +63,15 @@ struct SearchWindow: View {
                               .frame(width: 400)
                 Spacer()
                 Button {
-                    let cleanLyrics = NetworkFetchReturn(lyrics: selectedLyricLyric.lyrics).processed(withSongName: trackName, duration: viewmodel.duration).lyrics
-                    
-                    if let currentIndex = viewmodel.currentlyPlayingLyricsIndex, currentIndex >= cleanLyrics.count {
-                        // set currentindex to nil to prevent out of bounds index access with existing UI
-                        viewmodel.currentlyPlayingLyricsIndex = nil
-                    }
-                    
-                    viewmodel.cancelLyricFetch()
-                    viewmodel.setNewLyricsColorTranslationRomanizationAndStartUpdater(with: cleanLyrics)
-                    guard let spotifyID = viewmodel.currentlyPlaying else {
-                        return
-                    }
-                    // thats how i save to coredata
-                    let _ = SongObject(from: cleanLyrics, with: viewmodel.coreDataContainer.viewContext, trackID: spotifyID, trackName: trackName)
-                    viewmodel.saveCoreData()
-                    lyricsAreApplied = true
+                    guard let searchTarget else { return }
+                    lyricsAreApplied = viewmodel.applyManualLyrics(selectedLyricLyric.lyrics, to: searchTarget)
                 } label: {
                     Label(lyricsAreApplied ? "Lyrics were applied!" : "Click to Use", systemImage: "checkmark")
                         .bold()
                         .frame(width: 230)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(lyricsAreApplied)
+                .disabled(lyricsAreApplied || viewmodel.isCurrentAlbumInstrumental || viewmodel.isCurrentSongInstrumental || searchTarget == nil || searchTarget != viewmodel.currentlyPlaying)
                 .tint(lyricsAreApplied ? .gray : .green)
             }
             .padding()
@@ -96,15 +83,6 @@ struct SearchWindow: View {
                 .thinMaterial
             )
         }
-    }
-    
-    // Helper to format milliseconds as mm:ss
-    private func formattedTimestamp(ms: TimeInterval) -> String {
-        let totalSeconds = Int(ms) / 1000
-        let formatter = DateComponentsFormatter()
-        formatter.allowedUnits = [.minute, .second]
-        formatter.zeroFormattingBehavior = [.pad]
-        return formatter.string(from: TimeInterval(totalSeconds)) ?? "00:00"
     }
     
     @ViewBuilder
@@ -133,18 +111,23 @@ struct SearchWindow: View {
     }
     
     func searchLyrics() async throws {
+        guard !Task.isCancelled else { return }
         selectedLyric = nil
+        searchTarget = viewmodel.currentlyPlaying
         isFetching = true
         defer { isFetching = false }
         searchResults = []
         for lyricProvider in viewmodel.allNetworkLyricProvidersForSearch {
+            if lyricProvider is SpotifyLyricProvider && viewmodel.userDefaultStorage.cookie.isEmpty { continue }
             if Task.isCancelled { return }
             currentProvider = lyricProvider.providerName
             // One provider failing (e.g. timing out) must not stop the rest from being searched.
             do {
                 let results = try await lyricProvider.search(trackName: trackName, artistName: artistName)
                 if Task.isCancelled { return }
-                searchResults.append(contentsOf: results)
+                searchResults.append(contentsOf: results.filter {
+                    !NetworkFetchReturn(lyrics: $0.lyrics).cleaned().lyrics.isEmpty
+                })
             } catch {
                 print("Search: \(lyricProvider.providerName) failed, continuing with the next provider: \(error)")
             }
@@ -178,10 +161,9 @@ struct SearchWindow: View {
             .onChange(of: selectedLyric) {
                 lyricsAreApplied = false
             }
-            .onChange(of: viewmodel.currentlyPlaying) {
-                if viewmodel.currentlyPlaying == nil {
-                    return
-                }
+            .onChange(of: viewmodel.trackRevision) {
+                searchTarget = nil
+                selectedLyric = nil
                 // cancel stale search tasks
                 searchTask?.cancel()
                 isFetching = false

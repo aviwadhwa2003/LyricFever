@@ -7,17 +7,16 @@
 
 struct NetworkFetchReturn {
     let lyrics: [LyricLine]
-    
-    func processed(withSongName songName: String, duration: Int) -> NetworkFetchReturn {
-        let filtered = lyrics.filter { !$0.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        
-        guard lyrics.count > 1 else {
-            print("FetchLyrics NetworkFetchReturn: count is less than 2. returning myself")
-            return self
+
+    // Old manual imports included a synthetic tail. Ignore it on read so the
+    // original store remains intact. A single real line is still a valid lyric.
+    func cleaned(legacyTitle: String? = nil) -> NetworkFetchReturn {
+        var lines = lyrics.filter {
+            LyricLine.isValidTimestamp($0.startTimeMS) && !$0.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        
-        let nowPlayingLine = LyricLine(startTime: Double(duration + 5000), words: "Now Playing: \(songName)")
-        return NetworkFetchReturn(lyrics: filtered + [nowPlayingLine])
+        if let legacyTitle, lines.count > 1, lines.last?.words == "Now Playing: \(legacyTitle)" {
+            lines.removeLast()
+        }
+        return NetworkFetchReturn(lyrics: lines.sorted { $0.startTimeMS < $1.startTimeMS })
     }
 }
-

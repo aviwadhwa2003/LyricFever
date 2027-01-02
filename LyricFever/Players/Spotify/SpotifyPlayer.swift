@@ -29,8 +29,8 @@ class SpotifyPlayer: @MainActor Player {
         guard let playerPosition = spotifyScript?.playerPosition else {
             return nil
         }
-        let viewmodel = ViewModel.shared
-        return playerPosition * 1000 + (viewmodel.spotifyConnectDelay ? Double(viewmodel.userDefaultStorage.spotifyConnectDelayCount) : 0) + (viewmodel.animatedDisplay ? 400 : 0) + (viewmodel.airplayDelay ?  -2000 : 0)
+        let position = playerPosition * 1000
+        return position.isFinite && position >= 0 && position <= Double(Int32.max) ? position : nil
     }
     
     var duration: Int? {

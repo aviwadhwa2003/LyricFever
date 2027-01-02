@@ -25,11 +25,22 @@ import MediaRemoteAdapter
     
     // Apple Music Tahoe broken AppleScript workaround
     let musicController = MediaController(bundleIdentifiers: ["com.apple.Music"])
-//    var appleMusicUniqueIdentifier: String?
     // Spotify posts no PlaybackStateChanged on a seek or same-song restart; MediaRemote reports both
     let spotifyMediaController = MediaController(bundleIdentifiers: ["com.spotify.client"])
 
-    var currentlyPlaying: String?
+    // SwiftUI can coalesce A → stopped → A within one render pass.
+    private(set) var trackRevision = 0
+    var currentlyPlaying: String? {
+        didSet {
+            guard oldValue != currentlyPlaying else { return }
+            trackRevision &+= 1
+            requestedTrackID = nil
+            artworkImage = nil
+            networkFetchErrors = []
+            cancelLyricFetch()
+            clearDisplayedLyrics()
+        }
+    }
     
     var currentVolume: Int = 0
     var isStopped = false
@@ -48,80 +59,62 @@ import MediaRemoteAdapter
     var currentTime = CurrentTimeWithStoredDate(currentTime: 0)
     
     private func initAppleMusicWorkaround() {
-        musicController.onTrackInfoReceived = { data, _ in
-            print("Track info received")
+        musicController.onTrackInfoReceived = { [weak self] data, info in
+            let requestedID = info?["trackID"] as? String
             Task { @MainActor in
-//                if self.appleMusicUniqueIdentifier == data.payload.uniqueIdentifier {
-//                    print("Apple Music Artwork Workaround: Ignoring artwork for existing song")
-//                    return
-//                } else {
-//                    self.appleMusicUniqueIdentifier = data.payload.uniqueIdentifier
-//                }
-                guard self.currentPlayer == .appleMusic else {
-                    return
-                }
-                guard let artwork = data?.artwork else {
-                    if self.currentlyPlaying == nil {
-                        self.artworkImage = nil
-                    }
-                    print("Apple Music Artwork Workaround: Ignoring No Artwork")
-                    return
-                }
-                self.artworkImage = artwork
+                guard let self, let data, self.currentPlayer == .appleMusic,
+                      self.userDefaultStorage.hasOnboarded,
+                      self.matchesMusicTrack(title: data.title, artist: data.artist,
+                                             album: data.album, requestedID: requestedID) else { return }
+                // Music may send seek events without a playerInfo notification (#210).
+                self.resyncToPlayerPosition()
+                // A position-only event must not drop this track's cover.
+                if let artwork = data.artwork { self.artworkImage = artwork }
             }
-            // This will only be called for Apple Music events
         }
         musicController.startListening()
     }
-    
+
+    func matchesMusicTrack(title: String?, artist: String?, album: String?, requestedID: String?) -> Bool {
+        guard let id = currentlyPlaying, let title, title == currentlyPlayingName,
+              requestedID == nil || requestedID == id else { return false }
+        if let artist, !artist.isEmpty, let expected = currentlyPlayingArtist, artist != expected { return false }
+        if let album, !album.isEmpty, let expected = currentAlbumName, album != expected { return false }
+        return true
+    }
+
     private func initSpotifySeekListener() {
-        spotifyMediaController.onTrackInfoReceived = { data, _ in
+        spotifyMediaController.onTrackInfoReceived = { [weak self] data, _ in
             let title = data?.title
             Task { @MainActor in
                 // A different title is a track change, which PlaybackStateChanged handles
-                guard self.currentPlayer == .spotify, title != nil, title == self.currentlyPlayingName else {
+                guard let self, self.currentPlayer == .spotify, title != nil, title == self.currentlyPlayingName else {
                     return
                 }
-                self.resyncToSpotifyPosition()
+                self.resyncToPlayerPosition()
             }
         }
         spotifyMediaController.startListening()
     }
     
-    // Doesn't go through startLyricUpdater(): with no current line that runs the drift fix, whose
-    // play() would cause another media event and loop until the first line.
-    private func resyncToSpotifyPosition() {
-        guard let position = currentPlayerInstance.currentTime else { return }
+    // A seek must never trigger Spotify's play() drift workaround (#264).
+    func resyncToPlayerPosition() {
+        guard currentlyPlaying != nil, userDefaultStorage.hasOnboarded,
+              let position = currentPlayerInstance.currentTime, position.isFinite else { return }
         currentTime = CurrentTimeWithStoredDate(currentTime: position)
-        // The updater drops the track once it passes the last line, so pick it up again on a rewind
-        if currentlyPlaying == nil {
-            currentlyPlaying = spotifyPlayer.trackID
-            return
-        }
-        guard !currentlyPlayingLyrics.isEmpty else { return }
-        let nextIndex = currentlyPlayingLyrics.firstIndex(where: { $0.startTimeMS > position }) ?? currentlyPlayingLyrics.count
-        currentlyPlayingLyricsIndex = nextIndex > 0 ? nextIndex - 1 : nil
-        print("Spotify media event at \(position), current line: \(String(describing: currentlyPlayingLyricsIndex))")
-        currentLyricsUpdaterTask?.cancel()
-        // Past the last line there is nothing left to wait for
-        guard isPlaying, showLyrics, userDefaultStorage.hasOnboarded, !mustUpdateUrgent, nextIndex < currentlyPlayingLyrics.count else { return }
-        currentLyricsUpdaterTask = Task {
-            do {
-                try await lyricUpdater()
-            } catch {
-                print("lyrics were canceled \(error)")
-            }
-        }
+        scheduleLyrics(at: position)
     }
-    
+
     // The lyric updater only reassigns `currentTime` when it actually checks (e.g. advancing
     // to the next lyric line), not every second, so between checks this extrapolates forward
     // from that last known (value, captured-at-date) pair using wall-clock time elapsed since.
     // Only valid while actually playing: paused, there's no further progress to extrapolate, so
     // this returns the frozen stored value as-is rather than drifting it forward.
     func currentTimeValue(for date: Date) -> TimeInterval {
-        guard isPlaying else { return currentTime.currentTime }
-        return currentTime.adjustedCurrentTime(for: date)
+        guard currentlyPlaying != nil else { return 0 }
+        let value = isPlaying ? currentTime.adjustedCurrentTime(for: date) : currentTime.currentTime
+        guard value.isFinite else { return 0 }
+        return min(Double(duration > 0 ? duration : Int(Int32.max)), max(0, value))
     }
 
     func formattedCurrentTime(for date: Date) -> String {
@@ -260,8 +253,15 @@ import MediaRemoteAdapter
     var showLyrics = true
     #if os(macOS)
     var fullscreen = false
-    var spotifyConnectDelay: Bool = false
-    var airplayDelay: Bool = false
+    var spotifyConnectDelay = false { didSet { resyncToPlayerPosition() } }
+    var airplayDelay = false { didSet { resyncToPlayerPosition() } }
+
+    // Positive offsets show lyrics earlier. Keep the playback clock unmodified.
+    var lyricTimingAdjustment: Double {
+        let connect = currentPlayer == .spotify && spotifyConnectDelay ? userDefaultStorage.spotifyConnectDelayCount : 0
+        let compensation = (animatedDisplay ? 400 : 0) - (airplayDelay ? 2000 : 0)
+        return Double(compensation) + Double(connect)
+    }
     #endif
     var isFetchingTranslation = false
     // Counts translation runs, so that one a newer run has replaced leaves everything alone
@@ -364,7 +364,7 @@ import MediaRemoteAdapter
     // custom order because LRCLIB is tweaking for the time being
     @ObservationIgnored lazy var allNetworkLyricProvidersForSearch: [LyricProvider] = [spotifyLyricProvider, spicyLyricsProvider, netEaseLyricProvider, lRCLyricProvider, kugouLyricProvider, qqMusicLyricProvider, petitLyricsProvider]
     
-    var isFirstFetch = true
+    @ObservationIgnored private var requestedTrackID: String?
     
     init() {
         // Set our user locale for translation language
@@ -396,9 +396,6 @@ import MediaRemoteAdapter
             self.coreDataContainer.viewContext.mergePolicy = NSMergePolicy.overwrite
         }
         #if os(macOS)
-        migrateTimestampsIfNeeded(context: coreDataContainer.viewContext)
-        
-        
         // Check if user must urgently update (overrides menubar)
         Task {
             mustUpdateUrgent = await updaterService.urgentUpdateExists
@@ -463,24 +460,22 @@ import MediaRemoteAdapter
         let durationMS = duration
         for networkLyricProvider in allNetworkLyricProviders {
             // The fetch can be cancelled mid-search (e.g. the song or album was just marked instrumental)
-            if Task.isCancelled {
+            if Task.isCancelled || self.currentlyPlaying != currentlyPlaying {
                 print("FetchAllNetworkLyrics: cancelled, stopping before \(networkLyricProvider.providerName)")
                 return NetworkFetchReturn(lyrics: [])
             }
             do {
                 print("FetchAllNetworkLyrics: fetching from \(networkLyricProvider.providerName)")
-                let lyrics = try await networkLyricProvider.fetchNetworkLyrics(trackName: currentlyPlayingName, trackID: currentlyPlaying, currentlyPlayingArtist: currentlyPlayingArtist, currentAlbumName: currentAlbumName, durationMS: durationMS)
+                let response = try await networkLyricProvider.fetchNetworkLyrics(trackName: currentlyPlayingName, trackID: currentlyPlaying, currentlyPlayingArtist: currentlyPlayingArtist, currentAlbumName: currentAlbumName, durationMS: durationMS)
                 // Don't save lyrics for a search that was cancelled while the provider was answering
-                if Task.isCancelled {
+                if Task.isCancelled || self.currentlyPlaying != currentlyPlaying {
                     print("FetchAllNetworkLyrics: cancelled, discarding the result from \(networkLyricProvider.providerName)")
                     return NetworkFetchReturn(lyrics: [])
                 }
+                let lyrics = response.cleaned()
                 if !lyrics.lyrics.isEmpty {
                     amplitude.track(eventType: "\(networkLyricProvider.providerName) Fetch")
                     print("FetchAllNetworkLyrics: returning lyrics from \(networkLyricProvider.providerName)")
-                    // thats how i save to coredata
-                    let _ = SongObject(from: lyrics.lyrics, with: coreDataContainer.viewContext, trackID: currentlyPlaying, trackName: currentlyPlayingName)
-                    saveCoreData()
                     return lyrics
                 } else {
                     print("FetchAllNetworkLyrics: no lyrics from \(networkLyricProvider.providerName)")
@@ -492,7 +487,7 @@ import MediaRemoteAdapter
                 print("FetchAllNetworkLyrics: \(networkLyricProvider.providerName) skipped for a local file")
             } catch {
                 // A cancelled request throws too; that's not a provider failure worth listing
-                if Task.isCancelled {
+                if Task.isCancelled || self.currentlyPlaying != currentlyPlaying {
                     return NetworkFetchReturn(lyrics: [])
                 }
                 print("Caught exception on \(networkLyricProvider.providerName): \(error)")
@@ -504,62 +499,14 @@ import MediaRemoteAdapter
     
     #if os(macOS)
     func refreshLyrics() async throws {
-        // todo: romanize
-        if currentPlayer == .appleMusic {
-            forgetSavedSpotifyMatch()
-        }
-        guard let currentlyPlaying, let currentlyPlayingName, let currentDuration = currentPlayerInstance.durationAsTimeInterval else {
-            return
-        }
-        print("Calling refresh lyrics")
-        guard let finalLyrics = await self.fetch(for: currentlyPlaying, currentlyPlayingName, checkCoreDataFirst: false) else {
-            print("Refresh Lyrics: Failed to run network fetch")
-            return
-        }
-        setNewLyricsColorTranslationRomanizationAndStartUpdater(with: finalLyrics)
-//        currentlyPlayingLyrics = finalLyrics
-//        romanizeDidChange()
-//        reloadTranslationConfigIfTranslating()
-//        lyricsIsEmptyPostLoad = currentlyPlayingLyrics.isEmpty
-//        print("HELLOO")
-//        if isPlaying, !currentlyPlayingLyrics.isEmpty, showLyrics, userDefaultStorage.hasOnboarded {
-//            startLyricUpdater()
-//        }
+        // A refresh bypasses old Spotify matches, but keeps the current lines and
+        // saved mapping intact until there is a usable answer (upstream #218).
+        guard canEditTrack, let id = currentlyPlaying, let title = currentlyPlayingName,
+              let lines = await fetch(for: id, title, checkCoreDataFirst: false),
+              currentlyPlaying == id, !lines.isEmpty else { return }
+        setNewLyricsColorTranslationRomanizationAndStartUpdater(with: lines)
     }
-    
-    // Run only on first 2.1 run. Strips whitespace from saved lyrics, and extends final timestamp to prevent karaoke mode racecondition (as well as song on loop race condition)
-    func migrateTimestampsIfNeeded(context: NSManagedObjectContext) {
-        if !userDefaultStorage.hasMigrated {
-            let fetchRequest: NSFetchRequest<SongObject> = SongObject.fetchRequest()
-            do {
-                let objects = try context.fetch(fetchRequest)
-                for object in objects {
-                    var timestamps = object.lyricsTimestamps
-                    if let lastIndex = timestamps.indices.last {
-                        timestamps[lastIndex] = timestamps[lastIndex] + 5000
-                        object.lyricsTimestamps = timestamps
-                    }
-                    var strings = object.lyricsWords
-                    let indicesToRemove = strings.indices.filter { strings[$0].isEmpty }
-                    strings.removeAll { $0.isEmpty }
-                    for index in indicesToRemove.reversed() {
-                        timestamps.remove(at: index)
-                    }
 
-                    // Update the object properties
-                    object.lyricsWords = strings
-                    object.lyricsTimestamps = timestamps
-                }
-                try context.save()
-                
-                // Mark migration as done
-                userDefaultStorage.hasMigrated = true
-            } catch {
-                print("Error migrating data: \(error)")
-            }
-        }
-    }
-    
     // Runs once user has completed Spotify log-in. Attempt to extract cookie
     func checkIfLoggedIn() {
         WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
@@ -700,54 +647,71 @@ import MediaRemoteAdapter
     // moments the extrapolated currentTime can be wrong (the lyric updater only re-anchors it once
     // per lyric line), so take a fresh reading from the player itself.
     private func reanchorCurrentTimeFromPlayer() {
-        guard let livePosition = currentPlayerInstance.currentTime else { return }
+        guard let livePosition = currentPlayerInstance.currentTime, livePosition.isFinite else { return }
         currentTime = CurrentTimeWithStoredDate(currentTime: livePosition)
     }
 
-    func appleMusicPlaybackDidChange(_ notification: Notification) {
-        guard currentPlayer == .appleMusic else {
+    var canEditTrack: Bool {
+        userDefaultStorage.hasOnboarded && currentlyPlaying?.isEmpty == false &&
+        currentlyPlayingName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
+    private func clearTrack() {
+        isPlaying = false
+        isStopped = true
+        currentlyPlaying = nil
+        currentlyPlayingName = nil
+        currentlyPlayingArtist = nil
+        currentAlbumName = nil
+        duration = 0
+        currentTime = CurrentTimeWithStoredDate(currentTime: 0)
+        artworkImage = nil
+    }
+
+    private func setMusicTrack(name: String?, artist: String?, album: String?) {
+        guard let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            clearTrack()
             return
         }
-        if notification.userInfo?["Player State"] as? String == "Playing" {
-            print("is playing")
-            isPlaying = true
-        } else {
-            print("paused. timer canceled")
-            isPlaying = false
-            // manually cancels the lyric-updater task bc media is paused
+        isStopped = false
+        currentlyPlayingName = name
+        currentlyPlayingArtist = artist
+        currentAlbumName = album
+        duration = appleMusicPlayer.duration ?? 0
+        let previousID = currentlyPlaying
+        currentlyPlaying = appleMusicSongID(artist: artist, name: name, album: album)
+        if previousID != currentlyPlaying {
+            currentTime = CurrentTimeWithStoredDate(currentTime: 0)
+        }
+        // The first media packet may arrive before the track notification.
+        if userDefaultStorage.hasOnboarded, let id = currentlyPlaying, artworkImage == nil {
+            musicController.updatePlayerState(userInfo: ["trackID": id])
         }
         reanchorCurrentTimeFromPlayer()
-        let currentlyPlayingName = (notification.userInfo?["Name"] as? String)
-        guard let currentlyPlayingName else {
-            self.currentlyPlayingName = nil
-            currentlyPlayingArtist = nil
-            currentAlbumName = nil
-            return
-        }
-        if currentlyPlayingName == "" {
-            self.currentlyPlayingName = nil
-            currentlyPlayingArtist = nil
-            currentAlbumName = nil
-        } else {
-            self.currentlyPlayingName = currentlyPlayingName
-            currentlyPlayingArtist = (notification.userInfo?["Artist"] as? String)
-            currentAlbumName = (notification.userInfo?["Album"] as? String)
-            if let duration = currentPlayerInstance.duration {
-                self.duration = duration
-            }
-            print("REOPEN: currentlyPlayingName is \(currentlyPlayingName)")
-            currentlyPlaying = appleMusicSongID(artist: currentlyPlayingArtist, name: currentlyPlayingName, album: currentAlbumName)
+        if previousID == currentlyPlaying {
+            scheduleLyrics(at: currentTime.currentTime)
         }
     }
-    
+
+    func appleMusicPlaybackDidChange(_ notification: Notification) {
+        guard currentPlayer == .appleMusic else { return }
+        let state = notification.userInfo?["Player State"] as? String
+        guard state != "Stopped" else {
+            clearTrack()
+            return
+        }
+        isPlaying = state == "Playing"
+        setMusicTrack(name: notification.userInfo?["Name"] as? String,
+                      artist: notification.userInfo?["Artist"] as? String,
+                      album: notification.userInfo?["Album"] as? String)
+    }
+
     func spotifyPlaybackDidChange(_ notification: Notification) {
         guard currentPlayer == .spotify else {
             return
         }
         if notification.userInfo?["Player State"] as? String == "Stopped" {
-            currentLyricsDriftFix?.cancel()
-            isPlaying = false
-            isStopped = true
+            clearTrack()
             return
         }
         isStopped = false
@@ -760,58 +724,37 @@ import MediaRemoteAdapter
             // manually cancels the lyric-updater task bc media is paused
         }
         reanchorCurrentTimeFromPlayer()
-        print(notification.userInfo?["Track ID"] as? String)
-        let currentlyPlaying = (notification.userInfo?["Track ID"] as? String)?.spotifyProcessedUrl()
-        let currentlyPlayingName = (notification.userInfo?["Name"] as? String)
-        if currentlyPlaying != "", currentlyPlayingName != "", let duration = currentPlayerInstance.duration {
-            self.currentlyPlaying = currentlyPlaying
-            self.currentlyPlayingName = currentlyPlayingName
-            self.currentlyPlayingArtist = spotifyPlayer.artistName
-            self.currentAlbumName = spotifyPlayer.albumName
-            self.duration = duration
+        guard let id = (notification.userInfo?["Track ID"] as? String)?.spotifyProcessedUrl(), !id.isEmpty,
+              let title = notification.userInfo?["Name"] as? String, !title.isEmpty else {
+            clearTrack()
+            return
         }
+        currentlyPlayingName = title
+        currentlyPlayingArtist = spotifyPlayer.artistName
+        currentAlbumName = spotifyPlayer.albumName
+        duration = currentPlayerInstance.duration ?? 0
+        currentlyPlaying = id
     }
-    
-    func onAppear(_ openWindow: OpenWindowAction) {
-        setCurrentProperties()
-    }
-    
+
     func onCurrentlyPlayingIDChange() async {
-        currentlyPlayingLyricsIndex = nil
-        currentlyPlayingLyrics = []
-        translatedLyric = []
-        romanizedLyrics = []
-        chineseConversionLyrics = []
-        
-        if userDefaultStorage.hasOnboarded, let currentlyPlaying = currentlyPlaying, let currentlyPlayingName = currentlyPlayingName, let lyrics = await fetch(for: currentlyPlaying, currentlyPlayingName) {
+        guard userDefaultStorage.hasOnboarded, let id = currentlyPlaying,
+              let title = currentlyPlayingName, requestedTrackID != id else { return }
+        requestedTrackID = id
+        if let lyrics = await fetch(for: id, title), currentlyPlaying == id, userDefaultStorage.hasOnboarded {
             setNewLyricsColorTranslationRomanizationAndStartUpdater(with: lyrics)
-//            currentlyPlayingLyrics = lyrics
-//            romanizeDidChange()
-//            reloadTranslationConfigIfTranslating()
-//            lyricsIsEmptyPostLoad = lyrics.isEmpty
-//            if isPlaying, !currentlyPlayingLyrics.isEmpty, showLyrics, userDefaultStorage.hasOnboarded {
-//                print("STARTING UPDATER")
-//                startLyricUpdater()
-//            }
         }
     }
-    
+
+    func suspendLyrics() {
+        requestedTrackID = nil
+        cancelLyricFetch()
+        clearDisplayedLyrics()
+    }
+
     private func setCurrentProperties() {
         switch currentPlayer {
             case .appleMusic:
-                if let currentTrackName = appleMusicPlayer.trackName, let currentArtistName = appleMusicPlayer.artistName, let duration = appleMusicPlayer.duration, let currentAlbumName = appleMusicPlayer.albumName {
-                    if currentTrackName == "" {
-                        currentlyPlayingName = nil
-                        currentlyPlayingArtist = nil
-                        self.currentAlbumName = nil
-                    } else {
-                        currentlyPlayingName = currentTrackName
-                        currentlyPlayingArtist = currentArtistName
-                        self.duration = duration
-                        self.currentAlbumName = currentAlbumName
-                        currentlyPlaying = appleMusicSongID(artist: currentArtistName, name: currentTrackName, album: currentAlbumName)
-                    }
-                }
+                setMusicTrack(name: appleMusicPlayer.trackName, artist: appleMusicPlayer.artistName, album: appleMusicPlayer.albumName)
             case .spotify:
                 if let currentTrack = spotifyPlayer.trackID, let currentTrackName = spotifyPlayer.trackName, let currentArtistName =  spotifyPlayer.artistName, currentTrack != "", currentTrackName != "", let duration = spotifyPlayer.duration, let currentAlbumName = spotifyPlayer.albumName {
                     currentlyPlaying = currentTrack
@@ -842,144 +785,71 @@ import MediaRemoteAdapter
     }
     #endif
 
-    func upcomingIndex(_ currentTime: Double) -> Int? {
-        if let currentlyPlayingLyricsIndex {
-            let newIndex = currentlyPlayingLyricsIndex + 1
-            if newIndex >= currentlyPlayingLyrics.count {
-                print("REACHED LAST LYRIC!!!!!!!!")
-                // if current time is before our current index's start time, the user has scrubbed and rewinded
-                // reset into linear search mode
-                if currentTime < currentlyPlayingLyrics[currentlyPlayingLyricsIndex].startTimeMS {
-                    return currentlyPlayingLyrics.firstIndex(where: {$0.startTimeMS > currentTime})
-                }
-                // we've reached the end of the song, we're past the last lyric
-                //TODO: remove these
-                currentlyPlaying = nil
-                return nil
-            }
-            else if  currentTime > currentlyPlayingLyrics[currentlyPlayingLyricsIndex].startTimeMS, currentTime < currentlyPlayingLyrics[newIndex].startTimeMS {
-                print("just the next lyric")
-                return newIndex
-            }
-        }
-        // linear search through the array to find the first lyric that's right after the current time
-        // done on first lyric update for the song, as well as post-scrubbing
-        return currentlyPlayingLyrics.firstIndex(where: {$0.startTimeMS > currentTime})
+    // Pick the last line at or before playback, including duplicate timestamps.
+    // Recompute after every wake instead of applying an index chosen before a seek.
+    @discardableResult
+    func updateLyricPosition(_ position: Double) -> Double? {
+        guard position.isFinite else { return nil }
+        let next = currentlyPlayingLyrics.firstIndex { $0.startTimeMS > position } ?? currentlyPlayingLyrics.count
+        currentlyPlayingLyricsIndex = next > 0 ? next - 1 : nil
+        guard next < currentlyPlayingLyrics.count else { return nil }
+        return currentlyPlayingLyrics[next].startTimeMS - position
     }
-    
-    func lyricUpdater() async throws {
-        repeat {
-            guard let currentTime = currentPlayerInstance.currentTime, let lastIndex: Int = upcomingIndex(currentTime) else {
-                stopLyricUpdater()
-                return
-            }
-            // If there is no current index (perhaps lyric updater started late and we're mid-way of the first lyric, or the user scrubbed and our index is expired)
-            // Then we set the current index to the one before our anticipated index
-            if currentlyPlayingLyricsIndex == nil && lastIndex > 0 {
-                currentlyPlayingLyricsIndex = lastIndex-1
-            }
-            let nextTimestamp = currentlyPlayingLyrics[lastIndex].startTimeMS
-            let diff = nextTimestamp - currentTime
-            print("current time: \(currentTime)")
-            self.currentTime = CurrentTimeWithStoredDate(currentTime: currentTime)
-            print("next time: \(nextTimestamp)")
-            print("the difference is \(diff)")
-            try await Task.sleep(nanoseconds: UInt64(1000000*diff))
-            // The sleep can finish just before this updater is cancelled for new lyrics
-            try Task.checkCancellation()
-            print("lyrics exist: \(!currentlyPlayingLyrics.isEmpty)")
-            print("last index: \(lastIndex)")
-            print("currently playing lryics index: \(currentlyPlayingLyricsIndex)")
-            if currentlyPlayingLyrics.count > lastIndex {
-                currentlyPlayingLyricsIndex = lastIndex
-            } else {
-                currentlyPlayingLyricsIndex = nil
-                
-            }
-            print(currentlyPlayingLyricsIndex ?? "nil")
-        } while !Task.isCancelled
-    }
-    
-    func startLyricUpdater() {
+
+    private func scheduleLyrics(at position: Double) {
         currentLyricsUpdaterTask?.cancel()
-        if !isPlaying || currentlyPlayingLyrics.isEmpty || mustUpdateUrgent {
-            return
-        }
-        // If an index exists, we're unpausing: meaning we must instantly find the current lyric
-        if currentlyPlayingLyricsIndex != nil {
-            guard let currentTime = currentPlayerInstance.currentTime, let lastIndex: Int = upcomingIndex(currentTime) else {
-                stopLyricUpdater()
-                return
-            }
-            // If there is no current index (perhaps lyric updater started late and we're mid-way of the first lyric, or the user scrubbed and our index is expired)
-            // Then we set the current index to the one before our anticipated index
-            if lastIndex > 0 {
-                currentlyPlayingLyricsIndex = lastIndex-1
-            }
-        } else {
-            #if os(macOS)
-            if currentPlayer == .spotify {
-                currentLyricsDriftFix?.cancel()
-                currentLyricsDriftFix =             // Only run drift fix for new songs
-                Task {
-                    try await spotifyPlayer.fixSpotifyLyricDrift()
-                }
-                Task {
-                    try await currentLyricsDriftFix?.value
-                }
-            }
-            #endif
-        }
+        let delay = updateLyricPosition(position + lyricTimingAdjustment)
+        guard isPlaying, showLyrics, userDefaultStorage.hasOnboarded,
+              !mustUpdateUrgent, !currentlyPlayingLyrics.isEmpty else { return }
         currentLyricsUpdaterTask = Task {
-            do {
-                try await lyricUpdater()
-            } catch {
-                print("lyrics were canceled \(error)")
+            var remaining = delay
+            while !Task.isCancelled {
+                // At the outro keep the final line and check for a missed repeat (#236).
+                let wait = remaining ?? 5000
+                // Bound the wait for players that miss a media notification.
+                try await Task.sleep(for: .milliseconds(max(20, min(5000, wait))))
+                try Task.checkCancellation()
+                guard let live = currentPlayerInstance.currentTime, live.isFinite else { return }
+                currentTime = CurrentTimeWithStoredDate(currentTime: live)
+                remaining = updateLyricPosition(live + lyricTimingAdjustment)
             }
         }
-        Task {
-            try await currentLyricsUpdaterTask?.value
-        }
-        
     }
-    
+
+    func startLyricUpdater() {
+        #if os(macOS)
+        if currentPlayer == .spotify, isPlaying, currentlyPlayingLyricsIndex == nil,
+           !currentlyPlayingLyrics.isEmpty, showLyrics, userDefaultStorage.hasOnboarded {
+            currentLyricsDriftFix?.cancel()
+            currentLyricsDriftFix = Task { try await spotifyPlayer.fixSpotifyLyricDrift() }
+        }
+        #endif
+        resyncToPlayerPosition()
+    }
+
     func stopLyricUpdater() {
-        print("stop called")
         currentLyricsUpdaterTask?.cancel()
+        currentLyricsDriftFix?.cancel()
     }
-    
-    func saveCoreData() {
-        let context = coreDataContainer.viewContext
-        if context.hasChanges {
-            do {
-                try context.save()
-                print("Saved CoreData!")
-            } catch {
-                print("core data error \(error)")
-                // Show some error here
-            }
-        } else {
-            print("BAD COREDATA CALL!!")
-        }
-    }
-    
+
     func fetch(for trackID: String, _ trackName: String, checkCoreDataFirst: Bool = true) async -> [LyricLine]? {
-        if isFirstFetch {
-            isFirstFetch = false
-        }
         print("Fetch Called for trackID \(trackID), trackName \(trackName), checkCoreDataFirst: \(checkCoreDataFirst)")
         currentFetchTask?.cancel()
+        networkFetchErrors = []
         // i don't set isFetching to true here to prevent "flashes" for CoreData fetches
         let task = Task { try await self.fetchLyrics(for: trackID, trackName, checkCoreDataFirst: checkCoreDataFirst) }
         currentFetchTask = task
         defer {
             // If a newer fetch has replaced this one, isFetching is that one's to turn off
             if currentFetchTask == task {
+                currentFetchTask = nil
                 isFetching = false
             }
         }
         do {
-            return try await task.value
+            let lines = try await task.value
+            guard currentFetchTask == task, !task.isCancelled, currentlyPlaying == trackID else { return nil }
+            return lines
         } catch {
             print("error \(error)")
             return nil
@@ -987,46 +857,57 @@ import MediaRemoteAdapter
     }
     
     func fetchLyrics(for trackID: String, _ trackName: String, checkCoreDataFirst: Bool) async throws -> [LyricLine] {
-        let initiatingTrackID = trackID
-        
-        if checkCoreDataFirst, let lyrics = fetchFromCoreData(for: trackID) {
-            print("ViewModel FetchLyrics: got lyrics from core data :D \(trackID) \(trackName)")
-            try Task.checkCancellation()
+        try Task.checkCancellation()
+        guard currentlyPlaying == trackID else { throw FetchError.staleTrack }
+
+        if isCurrentSongInstrumental || isCurrentAlbumInstrumental { return [] }
+        if checkCoreDataFirst, let lines = cachedLyrics(for: trackID) {
             amplitude.track(eventType: "CoreData Fetch")
-            // verify non-stale trackID
-            if initiatingTrackID != self.currentlyPlaying {
-                print("FetchLyrics: CoreData result stale (initiated: \(initiatingTrackID), current: \(self.currentlyPlaying ?? "nil")). Throwing.")
-                throw FetchError.staleTrack
-            }
-            return lyrics
+            return lines
+        }
+
+        isFetching = true
+        let result = await fetchAllNetworkLyrics()
+        try Task.checkCancellation()
+        guard currentlyPlaying == trackID else { throw FetchError.staleTrack }
+        guard !result.lyrics.isEmpty else { return [] }
+        try storeLyrics(result.lyrics, id: trackID, title: trackName)
+        return result.lyrics
+    }
+
+    private func storeLyrics(_ lines: [LyricLine], id: String, title: String) throws {
+        let context = coreDataContainer.viewContext
+        let request: NSFetchRequest<SongObject> = SongObject.fetchRequest()
+        request.predicate = NSPredicate(format: "id == %@", id)
+        if let song = try context.fetch(request).first {
+            song.title = title
+            song.downloadDate = .now
+            song.lyricsWords = lines.map(\.words)
+            song.lyricsTimestamps = lines.map(\.startTimeMS)
         } else {
-            // Automatic fetches skip instrumental albums; a manual refresh (checkCoreDataFirst == false) still goes out
-            if checkCoreDataFirst, isCurrentAlbumInstrumental {
-                print("ViewModel FetchLyrics: album is marked instrumental, skipping network fetch for \(trackName)")
-                return []
-            }
-            print("ViewModel FetchLyrics: no lyrics from core data, going to download from internet \(trackID) \(trackName)")
-            print("ViewModel FetchLyrics: isFetching set to true")
-            isFetching = true
-            
-            var networkLyrics: NetworkFetchReturn = await fetchAllNetworkLyrics()
-            try Task.checkCancellation()
-            
-            // verify non-stale trackID
-            if initiatingTrackID != self.currentlyPlaying {
-                print("FetchLyrics: Network result stale (initiated: \(initiatingTrackID), current: \(self.currentlyPlaying ?? "nil")). Throwing.")
-                throw FetchError.staleTrack
-            }
-            
-            guard let duration = currentPlayerInstance.duration else {
-                print("FetchLyrics: Couldn't access current player duration. Giving up on netwokr fetch")
-                return []
-            }
-            networkLyrics = networkLyrics.processed(withSongName: trackName, duration: duration)
-            return networkLyrics.lyrics
+            _ = SongObject(from: lines, with: context, trackID: id, trackName: title)
+        }
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
         }
     }
-    
+
+    private func cachedLyrics(for id: String) -> [LyricLine]? {
+        // Existing empty rows represent explicit deletes or instrumental songs.
+        if let lines = fetchFromCoreData(for: id) { return lines }
+        #if os(macOS)
+        // Old Spotify IDs are read aliases only. Refresh never overwrites a
+        // Spotify record or changes the playing ID while a request is in flight.
+        if currentPlayer == .appleMusic, let mapped = savedSpotifyMatch()?.spotifyID, !mapped.isEmpty {
+            return fetchFromCoreData(for: mapped)
+        }
+        #endif
+        return nil
+    }
+
     func deleteSongLocalePairing(trackID: String) {
         do {
             let fetchRequest: NSFetchRequest<SongToLocale> = SongToLocale.fetchRequest()
@@ -1041,12 +922,9 @@ import MediaRemoteAdapter
 
     func deleteLyric(trackID: String) {
         do {
-            let fetchRequest: NSFetchRequest<SongObject> = SongObject.fetchRequest()
-            fetchRequest.predicate = NSPredicate(format: "id == %@", trackID)
-            let object = try coreDataContainer.viewContext.fetch(fetchRequest).first
-            object?.lyricsTimestamps.removeAll()
-            object?.lyricsWords.removeAll()
-            try coreDataContainer.viewContext.save()
+            guard canEditTrack, trackID == currentlyPlaying, let title = currentlyPlayingName else { return }
+            cancelLyricFetch()
+            try storeLyrics([], id: trackID, title: title)
             clearDisplayedLyrics()
         } catch {
             print("Error deleting data: \(error)")
@@ -1054,6 +932,9 @@ import MediaRemoteAdapter
     }
 
     private func clearDisplayedLyrics() {
+        stopLyricUpdater()
+        translationRun += 1
+        isFetchingTranslation = false
         currentlyPlayingLyricsIndex = nil
         currentlyPlayingLyrics = []
         translatedLyric = []
@@ -1065,37 +946,45 @@ import MediaRemoteAdapter
     // Stop any lyric search that's still running, so it can't save or display over what the user just chose
     func cancelLyricFetch() {
         currentFetchTask?.cancel()
+        currentFetchTask = nil
+        networkFetchErrors = []
         isFetching = false
     }
 
     // MARK: Instrumental tracks
 
-    // An instrumental song is saved the way a deleted one is (a saved song with no lyric lines), so
-    // it's found in Core Data and no provider is ever asked for it. Unlike deleteLyric, this creates
-    // the saved song when none exists yet (e.g. lyrics were never found).
-    func markCurrentSongInstrumental() {
-        guard let trackID = currentlyPlaying, let trackName = currentlyPlayingName else { return }
+    private var instrumentalSongs = Set(UserDefaults.standard.stringArray(forKey: "instrumentalSongs") ?? []) {
+        didSet { UserDefaults.standard.set(Array(instrumentalSongs), forKey: "instrumentalSongs") }
+    }
+
+    var isCurrentSongInstrumental: Bool {
+        guard let id = currentlyPlaying else { return false }
+        return instrumentalSongs.contains(id)
+    }
+
+    func setCurrentSongInstrumental(_ enabled: Bool) {
+        guard canEditTrack, let id = currentlyPlaying else { return }
+        if enabled { instrumentalSongs.insert(id) } else { instrumentalSongs.remove(id) }
+        updateInstrumentalState()
+    }
+
+    // Song and album flags are independent. Neither changes saved lyrics.
+    private func updateInstrumentalState() {
         cancelLyricFetch()
-        do {
-            let fetchRequest: NSFetchRequest<SongObject> = SongObject.fetchRequest()
-            fetchRequest.predicate = NSPredicate(format: "id == %@", trackID)
-            if let object = try coreDataContainer.viewContext.fetch(fetchRequest).first {
-                object.lyricsTimestamps.removeAll()
-                object.lyricsWords.removeAll()
-            } else {
-                let _ = SongObject(from: [], with: coreDataContainer.viewContext, trackID: trackID, trackName: trackName)
+        clearDisplayedLyrics()
+        guard !isCurrentSongInstrumental, !isCurrentAlbumInstrumental,
+              let id = currentlyPlaying, userDefaultStorage.hasOnboarded else { return }
+        if let lines = cachedLyrics(for: id) {
+            setNewLyricsColorTranslationRomanizationAndStartUpdater(with: lines)
+        } else {
+            requestedTrackID = nil
+            Task {
+                guard currentlyPlaying == id, currentlyPlayingLyrics.isEmpty else { return }
+                await onCurrentlyPlayingIDChange()
             }
-            try coreDataContainer.viewContext.save()
-            print("Instrumental: marked \(trackName) (\(trackID)) as instrumental")
-            clearDisplayedLyrics()
-        } catch {
-            print("Error marking song as instrumental: \(error)")
         }
     }
 
-    // Albums marked instrumental, as "artist|album" (lowercased). Songs on them skip every lyric
-    // provider unless the user explicitly refreshes. Kept in UserDefaults rather than Core Data so
-    // it needs no model change.
     var instrumentalAlbums: [String] = UserDefaults.standard.stringArray(forKey: "instrumentalAlbums") ?? [] {
         didSet {
             UserDefaults.standard.set(instrumentalAlbums, forKey: "instrumentalAlbums")
@@ -1115,15 +1004,15 @@ import MediaRemoteAdapter
     }
 
     func setCurrentAlbumInstrumental(_ isInstrumental: Bool) {
-        guard let key = currentAlbumInstrumentalKey else { return }
+        guard canEditTrack, let key = currentAlbumInstrumentalKey else { return }
         if isInstrumental {
             if !instrumentalAlbums.contains(key) {
                 instrumentalAlbums.append(key)
             }
-            markCurrentSongInstrumental()
         } else {
             instrumentalAlbums.removeAll { $0 == key }
         }
+        updateInstrumentalState()
     }
     
     func fetchFromCoreData(for trackID: String) -> [LyricLine]? {
@@ -1136,7 +1025,7 @@ import MediaRemoteAdapter
                 // Found the SongObject with the matching trackID
                 let lyricsArray = zip(songObject.lyricsTimestamps, songObject.lyricsWords).map { LyricLine(startTime: $0, words: $1) }
                 print("Found SongObject with ID:", songObject.id)
-                return lyricsArray
+                return NetworkFetchReturn(lyrics: lyricsArray).cleaned(legacyTitle: songObject.title).lyrics
             } else {
                 // No SongObject found with the given trackID
                 print("No SongObject found with the provided trackID. \(trackID)")
@@ -1204,41 +1093,40 @@ import MediaRemoteAdapter
         guard let currentlyPlaying = currentlyPlaying, let currentlyPlayingName = currentlyPlayingName else {
             throw CancellationError()
         }
-        let duration = self.duration
-        let localLyrics = try await localFileUploadProvider.localFetch(for: currentlyPlaying, currentlyPlayingName)
-        let cleanLyrics = NetworkFetchReturn(lyrics: localLyrics).processed(withSongName: currentlyPlayingName, duration: duration).lyrics
-        if self.currentlyPlaying == currentlyPlaying {
-            // A cancelled or unreadable file gives no lines, and that shouldn't stop the search
-            if !cleanLyrics.isEmpty {
-                cancelLyricFetch()
-            }
-            setNewLyricsColorTranslationRomanizationAndStartUpdater(with: cleanLyrics)
+        let revision = trackRevision
+        let lines = try await localFileUploadProvider.localFetch(for: currentlyPlaying, currentlyPlayingName)
+        try Task.checkCancellation()
+        guard revision == trackRevision else { return }
+        _ = applyManualLyrics(lines, to: currentlyPlaying)
+    }
+
+    func applyManualLyrics(_ lines: [LyricLine], to target: String) -> Bool {
+        guard canEditTrack, target == currentlyPlaying, let title = currentlyPlayingName,
+              !isCurrentAlbumInstrumental, !isCurrentSongInstrumental else { return false }
+        let clean = NetworkFetchReturn(lyrics: lines).cleaned().lyrics
+        guard !clean.isEmpty else { return false }
+        do {
+            try storeLyrics(clean, id: target, title: title)
+        } catch {
+            return false
         }
-        
-        // thats how i save to coredata
-        let _ = SongObject(from: cleanLyrics, with: coreDataContainer.viewContext, trackID: currentlyPlaying, trackName: currentlyPlayingName)
-        saveCoreData()
+        cancelLyricFetch()
+        requestedTrackID = target
+        setNewLyricsColorTranslationRomanizationAndStartUpdater(with: clean)
+        return true
     }
     #endif
     
-    func stepsToTakeAfterSettingsLyrics() async {
-        
-    }
-    
-    func didOnboard() {
+    func didOnboard() async {
+        guard userDefaultStorage.hasOnboarded else { return }
         guard isPlayerRunning else {
-            isPlaying = false
-            currentlyPlaying = nil
-            currentlyPlayingName = nil
-            currentlyPlayingArtist = nil
+            clearTrack()
             return
         }
-        print("Application just started (finished onboarding). lets check whats playing")
-        if currentPlayerInstance.isPlaying {
-            isPlaying = true
-        }
+        isPlaying = currentPlayerInstance.isPlaying
         setCurrentProperties()
-        startLyricUpdater()
+        // Music may have announced the same ID before setup completed.
+        await onCurrentlyPlayingIDChange()
     }
 }
 
@@ -1248,17 +1136,13 @@ extension ViewModel {
     // Apple Music songs are saved under their names: Music's persistent ID changes between launches for
     // songs that aren't in the library
     func appleMusicSongID(artist: String?, name: String, album: String?) -> String {
-        // Songs that earlier versions matched to Spotify keep that ID, so what's saved under it isn't lost
-        if let spotifyID = savedSpotifyMatch()?.spotifyID {
-            return spotifyID
-        }
         let id = "\(artist ?? "")|\(name)|\(album ?? "")"
         // 22 characters would pass for a Spotify ID
         return id.count == 22 ? id + "_" : id
     }
-    
+
     private func savedSpotifyMatch() -> PersistentIDToSpotify? {
-        guard let persistentID = appleMusicPlayer.persistentID else {
+        guard let persistentID = appleMusicPlayer.persistentID, !persistentID.isEmpty else {
             return nil
         }
         let fetchRequest: NSFetchRequest<PersistentIDToSpotify> = PersistentIDToSpotify.fetchRequest()
@@ -1271,15 +1155,5 @@ extension ViewModel {
         }
     }
     
-    // Refresh drops an old match, which may be the wrong song
-    private func forgetSavedSpotifyMatch() {
-        guard let match = savedSpotifyMatch(), let currentlyPlayingName else {
-            return
-        }
-        coreDataContainer.viewContext.delete(match)
-        saveCoreData()
-        currentlyPlaying = appleMusicSongID(artist: currentlyPlayingArtist, name: currentlyPlayingName, album: currentAlbumName)
-    }
 }
 #endif
-
