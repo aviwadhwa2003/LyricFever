@@ -492,31 +492,47 @@ struct MenubarWindowView: View {
         }
     }
     
+    private func offsetMenu(forSong: Bool) -> some View {
+        let revision = viewmodel.trackRevision
+        let offset = viewmodel.lyricOffset(forSong: forSong)
+        let modifiers: EventModifiers = forSong ? [.command, .option] : [.command, .option, .shift]
+        return Menu {
+            Button("Show 100 ms earlier") { viewmodel.adjustLyricOffset(by: 100, forSong: forSong, revision: revision) }
+                .keyboardShortcut("]", modifiers: modifiers)
+                .disabled(offset >= 5000)
+            Button("Show 100 ms later") { viewmodel.adjustLyricOffset(by: -100, forSong: forSong, revision: revision) }
+                .keyboardShortcut("[", modifiers: modifiers)
+                .disabled(offset <= -5000)
+            Button("Reset timing") { viewmodel.adjustLyricOffset(by: nil, forSong: forSong, revision: revision) }
+                .keyboardShortcut("0", modifiers: modifiers)
+                .disabled(offset == 0)
+        } label: {
+            let scope = forSong ? String(localized: "This song") : String(localized: "All songs")
+            Text(verbatim: "\(scope)  \(offset > 0 ? "+" : "")\(offset) ms")
+        }
+        .disabled(forSong && !viewmodel.canEditTrack)
+    }
+
     @ViewBuilder
     var streamingDelayView: some View {
         @Bindable var viewmodel = viewmodel
         if viewmodel.currentPlayer == .spotify {
-             Toggle("Spotify Connect Audio Delay", isOn: $viewmodel.spotifyConnectDelay)
-                 .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
-            if viewmodel.spotifyConnectDelay {
-                 Text("Offset is \(viewmodel.userDefaultStorage.spotifyConnectDelayCount) ms")
-//                 if viewmodel.userDefaultStorage.spotifyConnectDelayCount != 3000 {
-//                     Button("Increase Offset to \(viewmodel.userDefaultStorage.spotifyConnectDelayCount+100)") {
-//                         viewmodel.userDefaultStorage.spotifyConnectDelayCount = viewmodel.userDefaultStorage.spotifyConnectDelayCount + 100
-//                     }
-//                 }
-//                if viewmodel.userDefaultStorage.spotifyConnectDelayCount != 300 {
-//                     Button("Decrease Offset to \(viewmodel.userDefaultStorage.spotifyConnectDelayCount-100)") {
-//                         viewmodel.userDefaultStorage.spotifyConnectDelayCount = viewmodel.userDefaultStorage.spotifyConnectDelayCount - 100
-//                     }
-//                 }
-             }
-            Toggle("AirPlay Audio Delay", isOn: $viewmodel.airplayDelay)
+            Toggle("Spotify Connect Audio Delay", isOn: $viewmodel.spotifyConnectDelay)
                 .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
-            Divider()
+            if viewmodel.currentPlayer == .spotify && viewmodel.spotifyConnectDelay {
+                Text("Offset is \(viewmodel.userDefaultStorage.spotifyConnectDelayCount) ms")
+            }
         }
+        Toggle("AirPlay Audio Delay", isOn: $viewmodel.airplayDelay)
+            .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
+        Menu("Lyric timing") {
+            offsetMenu(forSong: true)
+            offsetMenu(forSong: false)
+        }
+        .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
+        Divider()
     }
-    
+
     @ViewBuilder
     var otherOptions: some View {
         @Bindable var viewmodel = viewmodel
@@ -587,7 +603,7 @@ struct MenubarWindowView: View {
                 Image(systemName: "airplayaudio")
                     .opacity(0.8)
             }
-            if viewmodel.spotifyConnectDelay {
+            if viewmodel.currentPlayer == .spotify && viewmodel.spotifyConnectDelay {
                 Image(systemName: "tortoise")
                     .opacity(0.8)
             }
@@ -717,7 +733,7 @@ struct MenubarWindowView: View {
                 .environment(\.colorScheme, .dark)
             volumeSlider
                 .environment(\.colorScheme, .dark)
-            if viewmodel.spotifyConnectDelay {
+            if viewmodel.currentPlayer == .spotify && viewmodel.spotifyConnectDelay {
                 Divider()
                 spotifyDelaySlider
                     .environment(\.colorScheme, .dark)

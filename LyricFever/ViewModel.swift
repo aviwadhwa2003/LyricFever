@@ -256,11 +256,37 @@ import MediaRemoteAdapter
     var spotifyConnectDelay = false { didSet { resyncToPlayerPosition() } }
     var airplayDelay = false { didSet { resyncToPlayerPosition() } }
 
+    private var globalOffset = UserDefaults.standard.integer(forKey: "globalLyricOffset")
+    private var songOffsets = UserDefaults.standard.dictionary(forKey: "songLyricOffsets") as? [String: Int] ?? [:]
+
+    func lyricOffset(forSong: Bool) -> Int {
+        let value = forSong ? (currentlyPlaying.flatMap { songOffsets[$0] } ?? 0) : globalOffset
+        return min(5000, max(-5000, value))
+    }
+
+    func adjustLyricOffset(by delta: Int?, forSong: Bool, revision: Int) {
+        guard !forSong || (revision == trackRevision && canEditTrack) else { return }
+        setLyricOffset(delta.map { lyricOffset(forSong: forSong) + $0 } ?? 0, forSong: forSong)
+    }
+
+    func setLyricOffset(_ value: Int, forSong: Bool) {
+        let offset = min(5000, max(-5000, value)) / 100 * 100
+        if forSong {
+            guard let id = currentlyPlaying else { return }
+            songOffsets[id] = offset == 0 ? nil : offset
+            UserDefaults.standard.set(songOffsets, forKey: "songLyricOffsets")
+        } else {
+            globalOffset = offset
+            UserDefaults.standard.set(offset, forKey: "globalLyricOffset")
+        }
+        resyncToPlayerPosition()
+    }
+
     // Positive offsets show lyrics earlier. Keep the playback clock unmodified.
     var lyricTimingAdjustment: Double {
         let connect = currentPlayer == .spotify && spotifyConnectDelay ? userDefaultStorage.spotifyConnectDelayCount : 0
         let compensation = (animatedDisplay ? 400 : 0) - (airplayDelay ? 2000 : 0)
-        return Double(compensation) + Double(connect)
+        return Double(lyricOffset(forSong: true) + lyricOffset(forSong: false) + compensation) + Double(connect)
     }
     #endif
     var isFetchingTranslation = false
