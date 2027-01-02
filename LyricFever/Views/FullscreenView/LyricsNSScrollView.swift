@@ -96,7 +96,7 @@ class LyricCellView: NSView {
     }
 
     func configure(primaryText: String, translationText: String?,
-                   isCurrentLine: Bool, isLastLine: Bool, isPastLine: Bool,
+                   isCurrentLine: Bool, isPastLine: Bool,
                    blurRadius: CGFloat, animationDelay: Double = 0,
                    skipAnimations: Bool = false) {
         primaryLabel.stringValue = primaryText
@@ -107,7 +107,7 @@ class LyricCellView: NSView {
             translationLabel.isHidden = true
         }
 
-        let targetAlpha: CGFloat = (isLastLine || isPastLine) ? 0 : (isCurrentLine ? 1.0 : 0.35)
+        let targetAlpha: CGFloat = isPastLine ? 0 : (isCurrentLine ? 1.0 : 0.35)
         let focusChanged = isCurrentLine != lastIsCurrentLine
         lastIsCurrentLine = isCurrentLine
 
@@ -458,7 +458,6 @@ struct LyricsNSScrollView: NSViewRepresentable {
                 primaryText:     primary,
                 translationText: translation,
                 isCurrentLine:   (i == currentIndex),
-                isLastLine:      (i == count - 1),
                 isPastLine:      isPastLine,
                 blurRadius:      blurFullscreen ? (currentIndex == nil ? 6.0 : min(CGFloat(distance) * 1.5, 6.0)) : 0.0,
                 animationDelay:  animDelay,

@@ -38,6 +38,7 @@ enum MainSettingsError: Error, Identifiable, CaseIterable {
 }
 
 struct MainSettingsView: View {
+    @Environment(\.dismissWindow) private var dismissWindow
     @Environment(ViewModel.self) var viewModel
     @State var permissionDenied: Bool = false
     @State var error: MainSettingsError = .openSpotify
@@ -72,6 +73,13 @@ struct MainSettingsView: View {
     @ViewBuilder
     var permissionsOrNextButton: some View {
         if error == .authorized {
+            if viewModel.currentPlayer == .appleMusic && viewModel.userDefaultStorage.cookie.isEmpty {
+                Button("Continue with Apple Music only") {
+                    viewModel.userDefaultStorage.hasOnboarded = true
+                    dismissWindow(id: "onboarding")
+                }
+                .controlSize(.large)
+            }
             NavigationLink("Next", destination: ApiView())
                 .font(.headline)
                 .controlSize(.large)

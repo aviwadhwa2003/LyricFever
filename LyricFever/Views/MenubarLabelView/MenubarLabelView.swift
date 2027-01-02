@@ -5,6 +5,7 @@
 //  Created by Avi Wadhwa on 2025-08-05.
 //
 
+import AppKit
 import SwiftUI
 
 struct MenubarLabelView: View {
@@ -48,13 +49,24 @@ struct MenubarLabelView: View {
         }
     }
 
+    @State private var widthBudget = MenubarText.widthBudget
+
     var body: some View {
+        let title = menuBarTitle ?? ""
+        let font = NSFont.menuBarFont(ofSize: 0)
         Group {
-            if let menuBarTitle {
-                Text(menuBarTitle.trunc())
+            if let text = MenubarText.fitted(title, limit: viewmodel.userDefaultStorage.truncationLength,
+                                             width: widthBudget, font: font) {
+                Text(verbatim: text)
+                    .font(Font(font))
+                    .accessibilityLabel(Text(verbatim: title))
             } else {
                 Image(systemName: "music.note.list")
             }
+        }
+        .help(Text(verbatim: title))
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            widthBudget = MenubarText.widthBudget
         }
     }
 }

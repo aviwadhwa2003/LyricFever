@@ -37,7 +37,8 @@ enum PetitLyricsParser {
         return root.children(named: "line").compactMap { line in
             let words: [LyricWord] = line.children(named: "word").compactMap { word in
                 guard let start = TimeInterval(word.text(of: "starttime")),
-                      let end = TimeInterval(word.text(of: "endtime")) else { return nil }
+                      let end = TimeInterval(word.text(of: "endtime")),
+                      LyricLine.isValidTimestamp(start), LyricLine.isValidTimestamp(end) else { return nil }
                 return LyricWord(text: word.text(of: "wordstring"), startTimeMS: start, durationMS: max(end - start, 0))
             }
             // Blank lines carry no words, so there's no time to place them at.

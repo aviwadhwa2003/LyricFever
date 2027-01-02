@@ -2,8 +2,8 @@
 //  QQMusicLyricProvider.swift
 //  Lyric Fever
 //
-//  QQ Music fallback lyric source. Search hits QQ Music's musicu.fcg "DoSearchForQQMusicDesktop"
-//  endpoint (plain POST JSON, no auth), and lyrics come from lyric_download.fcg as a small XML
+//  QQ Music fallback lyric source. Search hits client_search_cp (plain GET JSON, no auth), and lyrics
+//  come from lyric_download.fcg as a small XML
 //  envelope wrapping a hex/3DES/zlib-encrypted "QRC" blob — see QQMusicQrcDecoder.swift and
 //  QQMusicDES.swift. Ported from MxIris-LyricsX-Project/LyricsKit
 //  (https://github.com/MxIris-LyricsX-Project/LyricsKit), adapted to this codebase's plain
@@ -17,7 +17,6 @@
 //
 
 import Foundation
-import StringMetric
 
 class QQMusicLyricProvider: LyricProvider {
     var providerName = "QQMusic Lyric Provider"
@@ -30,10 +29,14 @@ class QQMusicLyricProvider: LyricProvider {
         session = URLSession(configuration: config)
     }
 
-    private func search(term: String) async throws -> [QQMusicSongItem] {
-        var components = URLComponents(string: "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg")!
+    /// QQ Music's suggestions (smartbox_new.fcg) return nothing for most titles. LyricsX also asks
+    /// musicu.fcg, which fails with code 2001 more often than not.
+    private func search(term: String) async throws -> [QQMusicSearchResponse.Song] {
+        var components = URLComponents(string: "https://c.y.qq.com/soso/fcgi-bin/client_search_cp")!
         components.queryItems = [
-            URLQueryItem(name: "key", value: term),
+            URLQueryItem(name: "w", value: term),
+            URLQueryItem(name: "p", value: "1"),
+            URLQueryItem(name: "n", value: "5"),
             URLQueryItem(name: "format", value: "json"),
         ]
         guard let url = components.url else { throw URLError(.badURL) }
@@ -43,7 +46,7 @@ class QQMusicLyricProvider: LyricProvider {
         let (data, _) = try await session.data(for: request)
         let result = try JSONDecoder().decode(QQMusicSearchResponse.self, from: data)
         guard result.code == 0 else { return [] }
-        return result.data.song.itemlist
+        return result.data.song.list
     }
 
     private func fetchLyricsXML(musicID: Int) async throws -> String {
@@ -76,33 +79,35 @@ class QQMusicLyricProvider: LyricProvider {
         return QQMusicQrcDecoder.parseLyricLines(from: decrypted)
     }
 
-    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {
+    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?, durationMS: Int?) async throws -> NetworkFetchReturn {
         guard let currentlyPlayingArtist else {
             return NetworkFetchReturn(lyrics: [])
         }
-        let candidates = try await search(term: "\(trackName) \(currentlyPlayingArtist)")
-        // Check every candidate in order rather than giving up after the first one fails to
-        // match, matching the pattern already used by KugouLyricProvider/NetEaseLyricProvider.
-        for item in candidates {
-            guard let musicID = Int(item.id) else { continue }
-            let conditions = [
-                trackName.distance(between: item.name) > 0.75,
-                currentlyPlayingArtist.distance(between: item.singer) > 0.75,
-            ]
-            guard conditions.filter({ $0 }).count >= 1 else { continue }
-            guard let lyrics = try? await lyricLines(forMusicID: musicID), !lyrics.isEmpty else { continue }
+        let song = PlayingSong(trackName: trackName, artistName: currentlyPlayingArtist,
+                               albumName: currentAlbumName ?? "", durationMS: durationMS)
+        let songs = try await search(term: song.searchTerm)
+        let matches = song.ranked(songs) { item in
+            song.score(title: item.songname, artist: item.singer.map(\.name).joined(separator: ", "),
+                       album: item.albumname, durationMS: Int(exactly: Double(item.interval) * 1000))
+        }
+        for item in matches {
+            try Task.checkCancellation()
+            guard let lyrics = try? await lyricLines(forMusicID: item.songid), !lyrics.isEmpty else { continue }
             return NetworkFetchReturn(lyrics: lyrics)
         }
         return NetworkFetchReturn(lyrics: [])
     }
 
+    private func songResult(_ song: QQMusicSearchResponse.Song, lyrics: [LyricLine]) -> SongResult {
+        SongResult(lyricType: "QQMusic", songName: song.songname, albumName: song.albumname, artistName: song.singer.map(\.name).joined(separator: ", "), lyrics: lyrics)
+    }
+
     func search(trackName: String, artistName: String) async throws -> [SongResult] {
-        let candidates = try await search(term: "\(trackName) \(artistName)")
+        let songs = try await search(term: "\(trackName) \(artistName)")
         var results: [SongResult] = []
-        for item in candidates.prefix(5) {
-            guard let musicID = Int(item.id) else { continue }
-            guard let lyrics = try? await lyricLines(forMusicID: musicID), !lyrics.isEmpty else { continue }
-            results.append(SongResult(lyricType: "QQMusic", songName: item.name, albumName: "", artistName: item.singer, lyrics: lyrics))
+        for song in songs.prefix(5) {
+            guard let lyrics = try? await lyricLines(forMusicID: song.songid), !lyrics.isEmpty else { continue }
+            results.append(songResult(song, lyrics: lyrics))
         }
         return results
     }

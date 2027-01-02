@@ -74,10 +74,11 @@ struct SpicyLyricsBody: Decodable {
                   let start = entry.Lead?.StartTime ?? entry.StartTime else { return nil }
             return LyricLine(startTime: start * 1000, words: text)
         }
-        guard let last = lines.last else { return [] }
+        guard let last = lines.last, lines.allSatisfy({ LyricLine.isValidTimestamp($0.startTimeMS) }) else { return [] }
         // The API's terms require the credit to be shown with the lyrics. As a final line it is
         // cached along with them and appears in every lyrics view.
         let end = max((EndTime ?? 0) * 1000, last.startTimeMS + 1000)
+        guard LyricLine.isValidTimestamp(end) else { return [] }
         return lines + [LyricLine(startTime: end, words: credit)]
     }
 

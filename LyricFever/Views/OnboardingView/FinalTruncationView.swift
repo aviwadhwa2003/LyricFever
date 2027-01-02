@@ -11,32 +11,36 @@ import SwiftUI
 
 struct FinalTruncationView: View {
     @Environment(\.dismiss) var dismiss
-    //@AppStorage("truncationLength") var truncationLength: Int = 40
-    @State var truncationLength: Int = UserDefaults.standard.integer(forKey: "truncationLength")
+    @AppStorage("truncationLength") var truncationLength = 40
     @Environment(\.controlActiveState) var controlActiveState
-    let allTruncations = [30,40,50,60]
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             StepView(title: "Set the Lyric Size", description: "This depends on how much free space you have in your menu bar!")
             
             HStack {
                 Spacer()
-                Image("\(truncationLength)")
-                    .resizable()
-                    .scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .onAppear() {
-                        if truncationLength == 0 {
-                            truncationLength = 40
-                        }
-                    }
+                if truncationLength >= 30 {
+                    Image("\(truncationLength)")
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                } else {
+                    // Only the original 30–60 settings have bundled screenshots.
+                    let font = NSFont.menuBarFont(ofSize: 0)
+                    let sample = MenubarText.fitted("Lyric Fever • ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                                                    limit: truncationLength, width: MenubarText.widthBudget, font: font)
+                    Text(verbatim: sample ?? "Lyric Fever")
+                        .font(Font(font))
+                        .padding(8)
+                        .background(.regularMaterial, in: .rect(cornerRadius: 10))
+                }
                 Spacer()
             }
             
             HStack {
                 Spacer()
                 Picker("Truncation Length", selection: $truncationLength) {
-                    ForEach(allTruncations, id:\.self) { oneThing in
+                    ForEach(MenubarText.lengths, id:\.self) { oneThing in
                         Text("\(oneThing) Characters")
                     }
                 }
@@ -58,8 +62,10 @@ struct FinalTruncationView: View {
             .padding(.vertical, 15)
             
         }
-        .onChange(of: truncationLength) {
-            UserDefaults.standard.set(truncationLength, forKey: "truncationLength")
+        .onAppear {
+            if !MenubarText.lengths.contains(truncationLength) {
+                truncationLength = 40
+            }
         }
         .padding(.horizontal, 20)
         .navigationBarBackButtonHidden(true)

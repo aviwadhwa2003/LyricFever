@@ -67,7 +67,7 @@ struct LyricFever: App {
             // Text(Image) Doesn't render propertly in MenubarExtra. Stupid Apple. Must resort to if/else
             MenubarLabelView()
                 .environment(viewmodel)
-            .task(id: viewmodel.currentlyPlaying) {
+            .task(id: viewmodel.trackRevision) {
                 if viewmodel.currentPlayer == .appleMusic {
                     print("Ignoring currentlyPlaying task because Apple Music album art workaround is active. Apple please fix AppleScript support on Apple Music pleaasee.")
                     return
@@ -82,9 +82,10 @@ struct LyricFever: App {
                 if let trackID = viewmodel.currentlyPlaying, trackID.count != 22 {
                     viewmodel.artworkImage = nil
                 }
+                let id = viewmodel.currentlyPlaying
                 let artwork = await fetchArtwork()
                 // A newer track may have started while this was loading
-                guard !Task.isCancelled else {
+                guard !Task.isCancelled, viewmodel.currentPlayer == .spotify, viewmodel.currentlyPlaying == id else {
                     return
                 }
                 // Assign even when nil, so the previous track's artwork never sticks around
@@ -102,16 +103,7 @@ struct LyricFever: App {
                     NSApplication.shared.activate(ignoringOtherApps: true)
                     openWindow(id: "onboarding")
                 } else {
-                    guard !viewmodel.isFirstFetch else {
-                        print("Onboarding Task: ignoring false runtime call, cannot refresh as first fetch")
-                        return
-                    }
-                    // make refreshLyrics use the same Task<> that fetch(_) uses
-                    do {
-                        try await viewmodel.refreshLyrics()
-                    } catch {
-                        print("Couldn't refresh lyrics on hasOnboarding: \(error)")
-                    }
+                    await viewmodel.didOnboard()
                 }
             }
             .onChange(of: viewmodel.showLyrics) {
@@ -121,9 +113,6 @@ struct LyricFever: App {
                 KaraokeView()
                     .animation(.easeIn(duration: 0.2))
                     .environment(viewmodel)
-            }
-            .onAppear {
-                viewmodel.onAppear(openWindow)
             }
             .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name(rawValue:  "com.apple.Music.playerInfo"))) { notification in
                 viewmodel.appleMusicPlaybackDidChange(notification)
@@ -135,6 +124,8 @@ struct LyricFever: App {
                 await viewmodel.translationTask(session)
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                viewmodel.musicController.stopListening()
+                viewmodel.spotifyMediaController.stopListening()
                 viewmodel.saveKaraokeFontOnTermination()
             }
             .onChange(of: viewmodel.translationSourceLanguage) {
@@ -173,10 +164,8 @@ struct LyricFever: App {
                 }
             }
             .onChange(of: viewmodel.userDefaultStorage.hasOnboarded) {
-                if viewmodel.userDefaultStorage.hasOnboarded {
-                    viewmodel.didOnboard()
-                } else {
-                    viewmodel.stopLyricUpdater()
+                if !viewmodel.userDefaultStorage.hasOnboarded {
+                    viewmodel.suspendLyrics()
                 }
             }
             .onChange(of: viewmodel.userDefaultStorage.translate) {
@@ -195,7 +184,7 @@ struct LyricFever: App {
                     viewmodel.stopLyricUpdater()
                 }
             }
-            .onChange(of: viewmodel.currentlyPlaying) {
+            .onChange(of: viewmodel.trackRevision) {
                 print("song change")
                 Task {
                     await viewmodel.onCurrentlyPlayingIDChange()
@@ -208,14 +197,9 @@ struct LyricFever: App {
                 .windowFullScreenBehavior(.enabled)
                 .preferredColorScheme(.dark)
                 .environment(viewmodel)
+                // Consume Escape only while this fullscreen view handles commands.
+                .onExitCommand { }
                 .onAppear {
-                    // Block "Esc" button
-                    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { (aEvent) -> NSEvent? in
-                            if aEvent.keyCode == 53 { // if esc pressed
-                                return nil
-                            }
-                            return aEvent
-                        }
                     Task { @MainActor in
                         let window = NSApp.windows.first {$0.identifier?.rawValue == "fullscreen"}
                         window?.collectionBehavior = .fullScreenPrimary
@@ -304,14 +288,3 @@ struct LyricFever: App {
             .windowLevel(.floating)
     }
 }
-
-
-extension String {
-  // https://gist.github.com/budidino/8585eecd55fd4284afaaef762450f98e
-    @MainActor
-    func trunc(length: Int? = nil, trailing: String = "…") -> String {
-        let length = length ?? ViewModel.shared.userDefaultStorage.truncationLength
-        return (self.count > length) ? self.prefix(length) + trailing : self
-    }
-}
-

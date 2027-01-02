@@ -58,7 +58,7 @@ class SpicyLyricsProvider: LyricProvider {
         return body?.lyrics ?? []
     }
 
-    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?) async throws -> NetworkFetchReturn {
+    func fetchNetworkLyrics(trackName: String, trackID: String, currentlyPlayingArtist: String?, currentAlbumName: String?, durationMS: Int?) async throws -> NetworkFetchReturn {
         guard !apiKey.isEmpty else {
             return NetworkFetchReturn(lyrics: [])
         }

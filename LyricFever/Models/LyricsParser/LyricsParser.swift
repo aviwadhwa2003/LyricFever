@@ -99,7 +99,9 @@ public class LyricsParser {
 //            return
 //        }
         if let offset = parseHeader(prefix: "offset", line: line) {
-            header.offset = TimeInterval(offset) ?? 0
+            if let value = TimeInterval(offset), LyricLine.isValidTimestamp(abs(value)) {
+                header.offset = value
+            }
             return
         }
         lyrics += parseLyric(line: line)
@@ -139,7 +141,11 @@ public class LyricsParser {
             return []
         }
         // [offset:] is in milliseconds, and a positive one shows lyrics sooner
-        return startTimes.map { LyricLine(startTime: max($0 - header.offset, 0), words: words) }
+        return startTimes.compactMap {
+            let adjusted = max($0 - header.offset, 0)
+            guard LyricLine.isValidTimestamp(adjusted) else { return nil }
+            return LyricLine(startTime: adjusted, words: words)
+        }
     }
     
     /// Milliseconds for the inside of a time tag such as "01:23.45", nil for any other tag.
@@ -148,7 +154,13 @@ public class LyricsParser {
         guard tag.first?.isNumber == true, tag.contains(":") else {
             return nil
         }
-        let seconds = tag.components(separatedBy: ":").reduce(0) { $0 * 60 + (TimeInterval($1) ?? 0) }
-        return 1000 * seconds
+        var seconds: TimeInterval = 0
+        for part in tag.split(separator: ":", omittingEmptySubsequences: false) {
+            guard part.allSatisfy({ $0.isNumber || $0 == "." }),
+                  let value = TimeInterval(part) else { return nil }
+            seconds = seconds * 60 + value
+        }
+        let milliseconds = seconds * 1000
+        return LyricLine.isValidTimestamp(milliseconds) ? milliseconds : nil
     }
 }

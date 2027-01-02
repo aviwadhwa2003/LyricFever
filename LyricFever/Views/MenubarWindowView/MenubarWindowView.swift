@@ -81,15 +81,16 @@ struct MenubarWindowView: View {
     // Overflow menu beside the song title/artist for per-song actions
     @ViewBuilder
     var songOptionsMenu: some View {
-        @Bindable var viewmodel = viewmodel
+        let revision = viewmodel.trackRevision
         Menu {
-            Button("Mark Song as Instrumental") {
-                viewmodel.markCurrentSongInstrumental()
-            }
+            Toggle("Mark Song as Instrumental", isOn: Binding(
+                get: { viewmodel.isCurrentSongInstrumental },
+                set: { if revision == viewmodel.trackRevision { viewmodel.setCurrentSongInstrumental($0) } }
+            ))
             .disabled(viewmodel.currentlyPlaying == nil)
             Toggle("Mark Album as Instrumental", isOn: Binding(
                 get: { viewmodel.isCurrentAlbumInstrumental },
-                set: { viewmodel.setCurrentAlbumInstrumental($0) }
+                set: { if revision == viewmodel.trackRevision { viewmodel.setCurrentAlbumInstrumental($0) } }
             ))
             .disabled(viewmodel.currentAlbumInstrumentalKey == nil)
         } label: {
@@ -99,7 +100,7 @@ struct MenubarWindowView: View {
         .menuIndicator(.hidden)
         .tint(viewmodel.currentBackground ?? .accentColor)
         .frame(width: 30)
-        .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
+        .disabled(!viewmodel.canEditTrack)
         .help("Song options")
     }
 
@@ -211,18 +212,19 @@ struct MenubarWindowView: View {
                 // label advance smoothly between the lyric updater's own (infrequent) checks,
                 // which still own the actual synced value: this just extrapolates from it.
                 TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let hasTrack = viewmodel.currentlyPlaying != nil && viewmodel.userDefaultStorage.hasOnboarded
                     let liveTime = viewmodel.currentTimeValue(for: context.date)
-                    ProgressView(value: displayLyrics == .enabled ? liveTime : 0, total: Double(viewmodel.duration))
+                    ProgressView(value: hasTrack && viewmodel.duration > 0 ? liveTime : 0, total: Double(max(1, viewmodel.duration)))
                         .progressViewStyle(ColoredThinProgressViewStyle(color: .secondary, thickness: 4))
                         .frame(height: 4)
                         .padding(.horizontal, 4)
                         .environment(\.colorScheme, .dark)
 
                     HStack {
-                        Text(displayLyrics == .enabled ? viewmodel.formattedCurrentTime(for: context.date) : "--:--")
+                        Text(hasTrack ? viewmodel.formattedCurrentTime(for: context.date) : "--:--")
                             .font(.caption2)
                         Spacer()
-                        Text(viewmodel.formattedDuration)
+                        Text(hasTrack && viewmodel.duration > 0 ? viewmodel.formattedDuration : "--:--")
                             .font(.caption2)
                     }
                     .padding(.horizontal, 4)
@@ -337,7 +339,7 @@ struct MenubarWindowView: View {
     }
     
     var refreshState: ButtonState {
-        guard viewmodel.userDefaultStorage.hasOnboarded else {
+        guard viewmodel.canEditTrack else {
             return .disabled
         }
         if viewmodel.isFetching {
@@ -373,14 +375,14 @@ struct MenubarWindowView: View {
     }
     
     var searchState: ButtonState {
-        guard viewmodel.userDefaultStorage.hasOnboarded else {
+        guard viewmodel.canEditTrack else {
             return .disabled
         }
         return .clickable
     }
     
     var deleteOrUploadState: ButtonState {
-        guard viewmodel.userDefaultStorage.hasOnboarded else {
+        guard viewmodel.canEditTrack else {
             return .disabled
         }
         // attach a separate disabled modifier to prevent slash flashing
@@ -393,17 +395,19 @@ struct MenubarWindowView: View {
     @ViewBuilder
     var viewSelector: some View {
         @Bindable var viewmodel = viewmodel
+        let target = viewmodel.currentlyPlaying
         HStack {
             SmallMenubarButton(buttonText: "", imageText: "arrow.clockwise", buttonState: refreshState) {
                 Task {
                     do {
+                        guard viewmodel.currentlyPlaying == target else { return }
                         try await viewmodel.refreshLyrics()
                     } catch {
                         print("Couldn't refresh lyrics: error \(String(describing: error))")
                     }
                 }
             }
-            .disabled(refreshState == .loading)
+            .disabled(refreshState == .loading || viewmodel.isCurrentSongInstrumental || viewmodel.isCurrentAlbumInstrumental)
             .onHover { isHovering in
                 if isHovering {
                     switch refreshState {
@@ -461,17 +465,18 @@ struct MenubarWindowView: View {
                 if viewmodel.lyricsIsEmptyPostLoad {
                     Task {
                         do {
+                            guard viewmodel.currentlyPlaying == target else { return }
                             try await viewmodel.uploadLocalLRCFile()
                         } catch {
                             print("MenuBarWindowView: Upload LRC: Error occurred: \(error)")
                         }
                     }
                 } else {
-                    guard let currentlyPlaying = viewmodel.currentlyPlaying else { return }
-                    viewmodel.deleteLyric(trackID: currentlyPlaying)
+                    guard let target else { return }
+                    viewmodel.deleteLyric(trackID: target)
                 }
             }
-            .disabled(viewmodel.isFetching)
+            .disabled(viewmodel.isFetching || viewmodel.isCurrentSongInstrumental || viewmodel.isCurrentAlbumInstrumental)
             .onHover { isHovering in
                 if isHovering {
                     if viewmodel.lyricsIsEmptyPostLoad {
@@ -487,31 +492,47 @@ struct MenubarWindowView: View {
         }
     }
     
+    private func offsetMenu(forSong: Bool) -> some View {
+        let revision = viewmodel.trackRevision
+        let offset = viewmodel.lyricOffset(forSong: forSong)
+        let modifiers: EventModifiers = forSong ? [.command, .option] : [.command, .option, .shift]
+        return Menu {
+            Button("Show 100 ms earlier") { viewmodel.adjustLyricOffset(by: 100, forSong: forSong, revision: revision) }
+                .keyboardShortcut("]", modifiers: modifiers)
+                .disabled(offset >= 5000)
+            Button("Show 100 ms later") { viewmodel.adjustLyricOffset(by: -100, forSong: forSong, revision: revision) }
+                .keyboardShortcut("[", modifiers: modifiers)
+                .disabled(offset <= -5000)
+            Button("Reset timing") { viewmodel.adjustLyricOffset(by: nil, forSong: forSong, revision: revision) }
+                .keyboardShortcut("0", modifiers: modifiers)
+                .disabled(offset == 0)
+        } label: {
+            let scope = forSong ? String(localized: "This song") : String(localized: "All songs")
+            Text(verbatim: "\(scope)  \(offset > 0 ? "+" : "")\(offset) ms")
+        }
+        .disabled(forSong && !viewmodel.canEditTrack)
+    }
+
     @ViewBuilder
     var streamingDelayView: some View {
         @Bindable var viewmodel = viewmodel
         if viewmodel.currentPlayer == .spotify {
-             Toggle("Spotify Connect Audio Delay", isOn: $viewmodel.spotifyConnectDelay)
-                 .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
-            if viewmodel.spotifyConnectDelay {
-                 Text("Offset is \(viewmodel.userDefaultStorage.spotifyConnectDelayCount) ms")
-//                 if viewmodel.userDefaultStorage.spotifyConnectDelayCount != 3000 {
-//                     Button("Increase Offset to \(viewmodel.userDefaultStorage.spotifyConnectDelayCount+100)") {
-//                         viewmodel.userDefaultStorage.spotifyConnectDelayCount = viewmodel.userDefaultStorage.spotifyConnectDelayCount + 100
-//                     }
-//                 }
-//                if viewmodel.userDefaultStorage.spotifyConnectDelayCount != 300 {
-//                     Button("Decrease Offset to \(viewmodel.userDefaultStorage.spotifyConnectDelayCount-100)") {
-//                         viewmodel.userDefaultStorage.spotifyConnectDelayCount = viewmodel.userDefaultStorage.spotifyConnectDelayCount - 100
-//                     }
-//                 }
-             }
-            Toggle("AirPlay Audio Delay", isOn: $viewmodel.airplayDelay)
+            Toggle("Spotify Connect Audio Delay", isOn: $viewmodel.spotifyConnectDelay)
                 .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
-            Divider()
+            if viewmodel.currentPlayer == .spotify && viewmodel.spotifyConnectDelay {
+                Text("Offset is \(viewmodel.userDefaultStorage.spotifyConnectDelayCount) ms")
+            }
         }
+        Toggle("AirPlay Audio Delay", isOn: $viewmodel.airplayDelay)
+            .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
+        Menu("Lyric timing") {
+            offsetMenu(forSong: true)
+            offsetMenu(forSong: false)
+        }
+        .disabled(!viewmodel.userDefaultStorage.hasOnboarded)
+        Divider()
     }
-    
+
     @ViewBuilder
     var otherOptions: some View {
         @Bindable var viewmodel = viewmodel
@@ -582,7 +603,7 @@ struct MenubarWindowView: View {
                 Image(systemName: "airplayaudio")
                     .opacity(0.8)
             }
-            if viewmodel.spotifyConnectDelay {
+            if viewmodel.currentPlayer == .spotify && viewmodel.spotifyConnectDelay {
                 Image(systemName: "tortoise")
                     .opacity(0.8)
             }
@@ -610,7 +631,7 @@ struct MenubarWindowView: View {
         Binding (
             get: { Double(viewmodel.userDefaultStorage.truncationLength) },
             set: { newValue in
-                let steps = [30, 40, 50, 60]
+                let steps = MenubarText.lengths
                 let closest = steps.min(by: { abs(Double($0) - newValue) < abs(Double($1) - newValue) }) ?? 40
                 viewmodel.userDefaultStorage.truncationLength = closest
             }
@@ -623,6 +644,7 @@ struct MenubarWindowView: View {
             set: { newValue in
                 let snapped = (round(newValue / 100) * 100)
                 viewmodel.userDefaultStorage.spotifyConnectDelayCount = Int(snapped)
+                viewmodel.resyncToPlayerPosition()
             }
         )
     }
@@ -633,7 +655,7 @@ struct MenubarWindowView: View {
         HStack {
             Image(systemName: "textformat.size")
                 .frame(width: 30)
-            Slider(value: menubarSizeSliderBinding, in: 30...60, step: 10, label: {
+            Slider(value: menubarSizeSliderBinding, in: 10...60, step: 10, label: {
                 Text("Menubar Size")
             })
             .labelsHidden()
@@ -711,7 +733,7 @@ struct MenubarWindowView: View {
                 .environment(\.colorScheme, .dark)
             volumeSlider
                 .environment(\.colorScheme, .dark)
-            if viewmodel.spotifyConnectDelay {
+            if viewmodel.currentPlayer == .spotify && viewmodel.spotifyConnectDelay {
                 Divider()
                 spotifyDelaySlider
                     .environment(\.colorScheme, .dark)
@@ -756,7 +778,7 @@ struct MenubarWindowView: View {
                 showingNetworkErrorDetails = false
             }
         }
-        .onChange(of: viewmodel.currentlyPlaying) {
+        .onChange(of: viewmodel.trackRevision) {
             showingNetworkErrorDetails = false
         }
         .onAppear {

@@ -30,28 +30,6 @@ struct LRCLIBLyrics: Decodable {
 //        case lyrics
     }
     
-    static func decodeLyrics(input: String) -> [LyricLine] {
-        var lyricsArray: [LyricLine] = []
-        let lines = input.components(separatedBy: "\n")
-        
-        for line in lines {
-            // Use regex to match the timestamp and the lyrics
-            let regex = try! NSRegularExpression(pattern: #"\[(\d{2}:\d{2}\.\d{2})\]\s*(.*)"#)
-            let matches = regex.matches(in: line, range: NSRange(line.startIndex..<line.endIndex, in: line))
-            
-            for match in matches {
-                if let timestampRange = Range(match.range(at: 1), in: line),
-                   let lyricsRange = Range(match.range(at: 2), in: line) {
-                    let timestamp = String(line[timestampRange])
-                    let lyrics = String(line[lyricsRange])
-                    lyricsArray.append(LyricLine(startTime: timestamp.convertToTimeInterval(), words: lyrics))
-                }
-            }
-        }
-        
-        return lyricsArray
-    }
-    
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decode(Int.self, forKey: .id)
@@ -77,7 +55,7 @@ struct LRCLIBLyrics: Decodable {
                 self.lyrics = fileLyrics
             } else {
                 print("LRCLIB: no word timings for \(trackName) (lyricsfile \(lyricsfile == nil ? "absent" : "has no word timings")), using line-synced LRC")
-                self.lyrics = LRCLIBLyrics.decodeLyrics(input: syncedLyrics)
+                self.lyrics = LyricsParser(lyrics: syncedLyrics).lyrics
             }
         }
 //        self.lyrics = try container.decode([LyricLine].self, forKey: .lyrics)
