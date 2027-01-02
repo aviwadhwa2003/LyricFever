@@ -264,33 +264,53 @@ class AppleMusicLyricProvider: LyricProvider {
         targetArtist: String?,
         targetAlbum: String?,
         targetDurationMS: Int?
-    ) -> Double {
-        var score: Double = 0
-
+    ) -> Double? {
         let normTargetTrack = normalize(targetTrack)
         let normCandidateTrack = normalize(song.attributes.name)
+        let normTargetBase = normalize(stripParentheticals(targetTrack))
+        let normCandidateBase = normalize(stripParentheticals(song.attributes.name))
 
-        if normCandidateTrack == normTargetTrack {
-            score += 60
-        } else if normalize(stripParentheticals(song.attributes.name)) == normalize(stripParentheticals(targetTrack)) {
-            score += 45
-        } else if normCandidateTrack.contains(normTargetTrack) || normTargetTrack.contains(normCandidateTrack) {
-            score += 25
-        } else {
-            let sim = normCandidateTrack.distanceJaroWinkler(between: normTargetTrack)
-            score += sim * 30
-        }
-
-        // Penalize live/remix/karaoke/instrumental mismatches
-        let variantKeywords = ["live", "remix", "karaoke", "instrumental", "acappella", "伴奏", "现场"]
+        // 1. Strictly reject variant mismatches (e.g. Remix / Live / Demo / Instrumental vs original)
+        let variantKeywords = [
+            "live", "remix", "karaoke", "instrumental", "acappella", "acapella",
+            "demo", "acoustic", "sped up", "slowed", "伴奏", "现场", "翻唱"
+        ]
         for keyword in variantKeywords {
             let targetHas = normTargetTrack.contains(keyword)
             let candidateHas = normCandidateTrack.contains(keyword)
-            if candidateHas && !targetHas {
-                score -= 35
+            if candidateHas != targetHas {
+                return nil
             }
         }
 
+        // 2. Require a real title match — never match another song from the same album
+        //    just because artist, album, and duration happen to match.
+        var score: Double = 0
+        if normCandidateTrack == normTargetTrack {
+            score += 60
+        } else if !normTargetBase.isEmpty && normCandidateBase == normTargetBase {
+            score += 48
+        } else {
+            let sim = normCandidateBase.distanceJaroWinkler(between: normTargetBase)
+            guard sim >= 0.85 else {
+                return nil
+            }
+            score += sim * 40
+        }
+
+        // 3. Reject large duration mismatches (> 12s difference means timestamps will be out of sync)
+        if let targetDurationMS, targetDurationMS > 0, let candidateDuration = song.attributes.durationInMillis {
+            let diff = abs(candidateDuration - targetDurationMS)
+            if diff > 12_000 {
+                return nil
+            } else if diff <= 2500 {
+                score += 25
+            } else if diff <= 6000 {
+                score += 12
+            }
+        }
+
+        // 4. Score artist match (and reject completely unrelated artists when artist is known)
         if let targetArtist, !targetArtist.isEmpty {
             let normTargetArtist = normalize(targetArtist)
             let normCandidateArtist = normalize(song.attributes.artistName)
@@ -300,6 +320,9 @@ class AppleMusicLyricProvider: LyricProvider {
                 score += 28
             } else {
                 let sim = normCandidateArtist.distanceJaroWinkler(between: normTargetArtist)
+                if sim < 0.65 {
+                    return nil
+                }
                 score += sim * 20
             }
         }
@@ -311,17 +334,6 @@ class AppleMusicLyricProvider: LyricProvider {
                 score += 20
             } else if normCandidateAlbum.contains(normTargetAlbum) || normTargetAlbum.contains(normCandidateAlbum) {
                 score += 12
-            }
-        }
-
-        if let targetDurationMS, targetDurationMS > 0, let candidateDuration = song.attributes.durationInMillis {
-            let diff = abs(candidateDuration - targetDurationMS)
-            if diff <= 2500 {
-                score += 25
-            } else if diff <= 6000 {
-                score += 12
-            } else if diff >= 25000 {
-                score -= 20
             }
         }
 
@@ -428,21 +440,25 @@ class AppleMusicLyricProvider: LyricProvider {
 
             guard !candidates.isEmpty else { continue }
 
-            let ranked = candidates
-                .map { song in
-                    (song: song, score: scoreCandidate(
+            let ranked: [(song: AppleMusicCatalogSong, score: Double)] = candidates
+                .compactMap { song in
+                    guard let score = scoreCandidate(
                         song,
                         targetTrack: trackName,
                         targetArtist: currentlyPlayingArtist,
                         targetAlbum: currentAlbumName,
                         targetDurationMS: targetDurationMS
-                    ))
+                    ) else {
+                        return nil
+                    }
+                    return (song: song, score: score)
                 }
                 .sorted { $0.score > $1.score }
 
-            // Try top 2 best-scoring matches in case #1 lacks synced lyrics
+            // Try top 2 eligible matches (e.g. album vs single release of the same recording)
             for item in ranked.prefix(2) {
-                guard item.score >= 30 else { continue }
+                guard item.score >= 50 else { continue }
+                guard item.song.attributes.hasTimeSyncedLyrics != false else { continue }
                 try Task.checkCancellation()
                 let lines = try await fetchTTML(
                     songID: item.song.id,
