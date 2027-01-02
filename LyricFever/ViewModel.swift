@@ -229,8 +229,12 @@ import MediaRemoteAdapter
     // CoreData container (for saved lyrics)
     let coreDataContainer: NSPersistentContainer
     
-    // Logging / Analytics
-    let amplitude = Amplitude(configuration: .init(apiKey: amplitudeKey))
+    // Trim the backlog at startup to ten default batches of 30 events (#253).
+    let amplitude = Amplitude(configuration: .init(
+        apiKey: amplitudeKey,
+        flushMaxRetries: 3,
+        maxQueuedEventCount: 300
+    ))
     
     var isHearted = false
     
