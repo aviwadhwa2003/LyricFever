@@ -56,3 +56,14 @@ struct LyricLine: Decodable, Hashable {
         }
     }
 }
+
+extension Array where Element == LyricLine {
+    // Lines are sorted by cleaned(). At a shared timestamp use the last line.
+    func lyricPosition(at milliseconds: TimeInterval) -> (index: Int?, wait: TimeInterval?) {
+        guard milliseconds.isFinite else { return (nil, nil) }
+        let next = firstIndex { $0.startTimeMS > milliseconds } ?? count
+        let index = next > 0 ? next - 1 : nil
+        let wait = next < count ? self[next].startTimeMS - milliseconds : nil
+        return (index, wait)
+    }
+}

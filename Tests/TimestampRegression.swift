@@ -1,9 +1,3 @@
-// From the repository root on macOS:
-// swiftc LyricFever/Models/{LyricLine.swift,LyricsParser/*.swift} \
-//   LyricFever/LyricProvider/{PetitLyrics/PetitLyricsParser,SpicyLyrics/SpicyLyricsModels}.swift \
-//   LyricFever/Views/SearchView/LyricPreviewNSTableView.swift \
-//   Tests/TimestampRegression.swift -o /tmp/lyric-times && /tmp/lyric-times
-// For Lyricsfile coverage include LRCLIB{Lyricsfile,Lyrics,Extensions}.swift and link the project's Yams dependency.
 import Foundation
 
 @main

@@ -1,5 +1,3 @@
-// From the project root:
-// swiftc LyricFever/{Services/TextSimilarity,LyricProvider/PlayingSong,LyricProvider/QQMusic/QQMusicModels}.swift Tests/PlayingSongChecks.swift -o /tmp/playing-song-checks && /tmp/playing-song-checks
 import Foundation
 
 @main

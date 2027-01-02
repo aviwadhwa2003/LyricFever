@@ -812,15 +812,11 @@ import MediaRemoteAdapter
     }
     #endif
 
-    // Pick the last line at or before playback, including duplicate timestamps.
     // Recompute after every wake instead of applying an index chosen before a seek.
-    @discardableResult
-    func updateLyricPosition(_ position: Double) -> Double? {
-        guard position.isFinite else { return nil }
-        let next = currentlyPlayingLyrics.firstIndex { $0.startTimeMS > position } ?? currentlyPlayingLyrics.count
-        currentlyPlayingLyricsIndex = next > 0 ? next - 1 : nil
-        guard next < currentlyPlayingLyrics.count else { return nil }
-        return currentlyPlayingLyrics[next].startTimeMS - position
+    private func updateLyricPosition(_ position: Double) -> Double? {
+        let line = currentlyPlayingLyrics.lyricPosition(at: position)
+        currentlyPlayingLyricsIndex = line.index
+        return line.wait
     }
 
     private func scheduleLyrics(at position: Double) {
