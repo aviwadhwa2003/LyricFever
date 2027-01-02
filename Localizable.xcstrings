@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Continue with Apple Music only" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅使用 Apple Music 继续"
+          }
+        }
+      }
+    },
     "Lyric timing" : {
       "localizations" : {
         "zh-Hans" : {

@@ -456,7 +456,7 @@ import MediaRemoteAdapter
             return
         }
         #endif
-        if userDefaultStorage.cookie.count == 0 {
+        if currentPlayer == .spotify && userDefaultStorage.cookie.isEmpty {
             print("Setting hasOnboarded to false due to empty cookie")
             userDefaultStorage.hasOnboarded = false
             return
@@ -485,6 +485,7 @@ import MediaRemoteAdapter
         }
         let durationMS = duration
         for networkLyricProvider in allNetworkLyricProviders {
+            if networkLyricProvider is SpotifyLyricProvider && userDefaultStorage.cookie.isEmpty { continue }
             // The fetch can be cancelled mid-search (e.g. the song or album was just marked instrumental)
             if Task.isCancelled || self.currentlyPlaying != currentlyPlaying {
                 print("FetchAllNetworkLyrics: cancelled, stopping before \(networkLyricProvider.providerName)")
