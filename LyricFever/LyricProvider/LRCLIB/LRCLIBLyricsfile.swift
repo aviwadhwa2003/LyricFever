@@ -32,10 +32,12 @@ struct LRCLIBLyricsfile: Decodable {
               file.version == "1.0" else {
             return nil
         }
-        let lines = (file.lines ?? []).sorted { $0.start_ms < $1.start_ms }
+        let lines = (file.lines ?? []).filter { LyricLine.isValidTimestamp(Double($0.start_ms)) }
+            .sorted { $0.start_ms < $1.start_ms }
 
         return lines.enumerated().map { index, line in
-            let words = line.words ?? []
+            // Bound starts before adding 500 for a missing end or subtracting the start.
+            let words = (line.words ?? []).filter { LyricLine.isValidTimestamp(Double($0.start_ms)) }
             let nextLineStart = index + 1 < lines.count ? lines[index + 1].start_ms : nil
             let timings = words.enumerated().map { wordIndex, word in
                 // end_ms is optional (and usually omitted): a word then lasts until the next
@@ -44,7 +46,7 @@ struct LRCLIBLyricsfile: Decodable {
                 let end = word.end_ms ?? nextWordStart ?? line.end_ms ?? nextLineStart ?? word.start_ms + 500
                 return LyricWord(text: word.text,
                                  startTimeMS: TimeInterval(word.start_ms),
-                                 durationMS: TimeInterval(max(end - word.start_ms, 0)))
+                                 durationMS: max(TimeInterval(end) - TimeInterval(word.start_ms), 0))
             }
             return LyricLine(startTime: TimeInterval(line.start_ms),
                              words: line.text,

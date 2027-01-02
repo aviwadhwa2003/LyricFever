@@ -49,6 +49,12 @@ struct LyricPreviewNSTableView: NSViewRepresentable {
 
     class Coordinator: NSObject {
         var lyrics: [LyricLine] = []
+
+        static func formattedTime(_ milliseconds: TimeInterval) -> String {
+            guard LyricLine.isValidTimestamp(milliseconds) else { return "--:--" }
+            let seconds = Int(milliseconds) / 1000
+            return String(format: "%d:%02d", seconds / 60, seconds % 60)
+        }
     }
 }
 
@@ -60,16 +66,13 @@ extension LyricPreviewNSTableView.Coordinator: NSTableViewDataSource {
 
 extension LyricPreviewNSTableView.Coordinator: NSTableViewDelegate {
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard row < lyrics.count else { return nil }
+        guard lyrics.indices.contains(row) else { return nil }
         let lyric = lyrics[row]
 
         let text: String
         switch tableColumn?.identifier.rawValue {
         case "time":
-            let totalSeconds = Int(lyric.startTimeMS) / 1000
-            let m = totalSeconds / 60
-            let s = totalSeconds % 60
-            text = String(format: "%d:%02d", m, s)
+            text = Self.formattedTime(lyric.startTimeMS)
         case "words":
             text = lyric.words
         default:

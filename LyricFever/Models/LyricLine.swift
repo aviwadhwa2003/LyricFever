@@ -17,6 +17,12 @@ struct LyricWord: Codable, Hashable {
 }
 
 struct LyricLine: Decodable, Hashable {
+    /// Milliseconds. Allow recordings up to ~25 days while keeping conversions to
+    /// whole seconds and nanoseconds well within their integer ranges.
+    static func isValidTimestamp(_ value: TimeInterval) -> Bool {
+        value.isFinite && (0...Double(Int32.max)).contains(value)
+    }
+
     let startTimeMS: TimeInterval
     let words: String
     let wordTimings: [LyricWord]?
@@ -29,7 +35,12 @@ struct LyricLine: Decodable, Hashable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.startTimeMS = TimeInterval(try container.decode(String.self, forKey: .startTimeMS))!
+        let rawTime = try container.decode(String.self, forKey: .startTimeMS)
+        guard let time = TimeInterval(rawTime), Self.isValidTimestamp(time) else {
+            throw DecodingError.dataCorruptedError(forKey: .startTimeMS, in: container,
+                                                   debugDescription: "Invalid lyric timestamp")
+        }
+        self.startTimeMS = time
         self.words = try container.decode(String.self, forKey: .words)
         self.wordTimings = nil
     }
@@ -37,6 +48,11 @@ struct LyricLine: Decodable, Hashable {
     init(startTime: TimeInterval, words: String, wordTimings: [LyricWord]? = nil) {
         self.startTimeMS = startTime
         self.words = words
-        self.wordTimings = wordTimings
+        // If only the word timing is corrupt, the line is still usable.
+        self.wordTimings = wordTimings.flatMap { words in
+            words.allSatisfy {
+                Self.isValidTimestamp($0.startTimeMS) && Self.isValidTimestamp($0.durationMS)
+            } ? words : nil
+        }
     }
 }
