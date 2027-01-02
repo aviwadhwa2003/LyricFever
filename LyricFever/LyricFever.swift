@@ -304,14 +304,3 @@ struct LyricFever: App {
             .windowLevel(.floating)
     }
 }
-
-
-extension String {
-  // https://gist.github.com/budidino/8585eecd55fd4284afaaef762450f98e
-    @MainActor
-    func trunc(length: Int? = nil, trailing: String = "…") -> String {
-        let length = length ?? ViewModel.shared.userDefaultStorage.truncationLength
-        return (self.count > length) ? self.prefix(length) + trailing : self
-    }
-}
-
